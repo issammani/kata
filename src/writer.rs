@@ -70,9 +70,7 @@ impl<'a> Writer<'a> {
         // shift. Position 0 corresponds to the highest bit.
         let offset = (Self::BITS_PER_BYTE - 1) - self.position % Self::BITS_PER_BYTE;
 
-        let target = self.buffer
-            .get_mut(byte)
-            .ok_or(Self::BUFFER_TOO_SMALL)?;
+        let target = self.buffer.get_mut(byte).ok_or(Self::BUFFER_TOO_SMALL)?;
 
         // Create a mask containing only the bit we want to modify.
         // For example, an offset of 5 produces:
@@ -105,11 +103,7 @@ impl<'a> Writer<'a> {
     /// Byte 0: 1010 1011
     /// Byte 1: 1100 ....
     /// ```
-    pub fn write_bits(
-        &mut self,
-        value: u64,
-        width: u32,
-    ) -> Result<(), &'static str> {
+    pub fn write_bits(&mut self, value: u64, width: u32) -> Result<(), &'static str> {
         if width > u64::BITS {
             return Err("invalid bit width");
         }
@@ -175,14 +169,12 @@ impl<'a> Writer<'a> {
     ///     ↑
     /// Zero padding
     /// ```
-    pub fn write_bytes(
-        &mut self,
-        bytes: &[u8],
-    ) -> Result<(), &'static str> {
+    pub fn write_bytes(&mut self, bytes: &[u8]) -> Result<(), &'static str> {
         // Include alignment padding in the capacity check.
         // Checked arithmetic prevents integer overflow when
         // calculating the required number of bits.
-        let required = bytes.len()
+        let required = bytes
+            .len()
             .checked_mul(Self::BITS_PER_BYTE)
             .and_then(|bits| bits.checked_add(self.padding()))
             .ok_or(Self::BUFFER_TOO_SMALL)?;
@@ -208,7 +200,8 @@ impl<'a> Writer<'a> {
     /// Checks whether the buffer can accommodate additional bits
     /// without modifying its contents or the current position.
     fn ensure_capacity(&self, bits: usize) -> Result<(), &'static str> {
-        let end = self.position
+        let end = self
+            .position
             .checked_add(bits)
             .ok_or(Self::BUFFER_TOO_SMALL)?;
 
@@ -219,5 +212,215 @@ impl<'a> Writer<'a> {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_writer_is_empty() {
+        let mut buffer = [0u8; 1];
+        let writer = Writer::new(&mut buffer);
+
+        assert!(writer.is_empty());
+        assert_eq!(writer.position(), 0);
+        assert_eq!(writer.len(), 0);
+        assert_eq!(writer.as_bytes(), &[]);
+    }
+
+    #[test]
+    fn packs_values_msb_first() {
+        let mut buffer = [0u8; 1];
+        let mut writer = Writer::new(&mut buffer);
+
+        writer.write_bits(5, 3).unwrap();
+        writer.write_bits(19, 5).unwrap();
+
+        assert_eq!(writer.as_bytes(), &[0xB3]);
+        assert_eq!(writer.position(), 8);
+    }
+
+    #[test]
+    fn write_bit_sets_and_clears_without_touching_neighbours() {
+        let mut buffer = [0b0101_0101];
+        let mut writer = Writer::new(&mut buffer);
+
+        writer.write_bit(true).unwrap();
+        writer.write_bit(false).unwrap();
+
+        assert_eq!(writer.as_bytes(), &[0b1001_0101]);
+    }
+
+    #[test]
+    fn len_counts_partial_bytes() {
+        let mut buffer = [0u8; 2];
+        let mut writer = Writer::new(&mut buffer);
+
+        writer.write_bit(true).unwrap();
+        assert_eq!(writer.len(), 1);
+
+        writer.write_bits(0, 8).unwrap();
+        assert_eq!(writer.len(), 2);
+        assert!(!writer.is_empty());
+    }
+
+    #[test]
+    fn write_bits_spans_bytes() {
+        let mut buffer = [0u8; 2];
+        let mut writer = Writer::new(&mut buffer);
+
+        writer.write_bits(0b1010_1011_1100, 12).unwrap();
+
+        assert_eq!(writer.as_bytes(), &[0b1010_1011, 0b1100_0000]);
+        assert_eq!(writer.position(), 12);
+    }
+
+    #[test]
+    fn write_bits_accepts_full_width() {
+        let mut buffer = [0u8; 8];
+        let mut writer = Writer::new(&mut buffer);
+
+        writer.write_bits(u64::MAX, u64::BITS).unwrap();
+
+        assert_eq!(writer.as_bytes(), &[0xFF; 8]);
+    }
+
+    #[test]
+    fn write_bits_zero_width() {
+        let mut buffer = [];
+        let mut writer = Writer::new(&mut buffer);
+
+        assert_eq!(writer.write_bits(0, 0), Ok(()));
+        assert_eq!(writer.write_bits(1, 0), Err("value exceeds bit width"));
+        assert!(writer.is_empty());
+    }
+
+    #[test]
+    fn write_bits_rejects_invalid_width() {
+        let mut buffer = [0u8; 16];
+        let mut writer = Writer::new(&mut buffer);
+
+        assert_eq!(
+            writer.write_bits(0, u64::BITS + 1),
+            Err("invalid bit width")
+        );
+        assert!(writer.is_empty());
+    }
+
+    #[test]
+    fn write_bits_rejects_value_wider_than_width() {
+        let mut buffer = [0u8; 1];
+        let mut writer = Writer::new(&mut buffer);
+
+        assert_eq!(writer.write_bits(8, 3), Err("value exceeds bit width"));
+        assert!(writer.is_empty());
+    }
+
+    #[test]
+    fn write_bits_failure_leaves_no_partial_write() {
+        let mut buffer = [0u8; 1];
+        let mut writer = Writer::new(&mut buffer);
+
+        writer.write_bits(0b101, 3).unwrap();
+
+        assert_eq!(writer.write_bits(0x3F, 6), Err("buffer too small"));
+        assert_eq!(writer.position(), 3);
+        assert_eq!(writer.as_bytes(), &[0b1010_0000]);
+    }
+
+    #[test]
+    fn write_bit_fails_when_full() {
+        let mut buffer = [];
+        let mut writer = Writer::new(&mut buffer);
+
+        assert_eq!(writer.write_bit(true), Err("buffer too small"));
+        assert_eq!(writer.position(), 0);
+    }
+
+    #[test]
+    fn align_pads_with_zeros() {
+        let mut buffer = [0xFF; 1];
+        let mut writer = Writer::new(&mut buffer);
+
+        writer.write_bits(0b101, 3).unwrap();
+        writer.align().unwrap();
+
+        assert_eq!(writer.as_bytes(), &[0b1010_0000]);
+        assert_eq!(writer.position(), 8);
+    }
+
+    #[test]
+    fn align_is_noop_when_aligned() {
+        let mut buffer = [0u8; 1];
+        let mut writer = Writer::new(&mut buffer);
+
+        writer.align().unwrap();
+        assert_eq!(writer.position(), 0);
+
+        writer.write_bits(0xAB, 8).unwrap();
+        writer.align().unwrap();
+        assert_eq!(writer.position(), 8);
+    }
+
+    #[test]
+    fn write_bytes_aligns_first() {
+        let mut buffer = [0u8; 4];
+        let mut writer = Writer::new(&mut buffer);
+
+        writer.write_bits(0b101, 3).unwrap();
+        writer.write_bytes(b"hel").unwrap();
+
+        assert_eq!(writer.as_bytes(), &[0b1010_0000, b'h', b'e', b'l']);
+        assert_eq!(writer.position(), 32);
+    }
+
+    #[test]
+    fn write_bytes_when_aligned_adds_no_padding() {
+        let mut buffer = [0u8; 2];
+        let mut writer = Writer::new(&mut buffer);
+
+        writer.write_bytes(b"hi").unwrap();
+
+        assert_eq!(writer.as_bytes(), b"hi");
+    }
+
+    #[test]
+    fn write_bytes_empty_slice_still_aligns() {
+        let mut buffer = [0u8; 1];
+        let mut writer = Writer::new(&mut buffer);
+
+        writer.write_bit(true).unwrap();
+        writer.write_bytes(&[]).unwrap();
+
+        assert_eq!(writer.position(), 8);
+    }
+
+    #[test]
+    fn write_bytes_failure_leaves_state_untouched() {
+        let mut buffer = [0u8; 2];
+        let mut writer = Writer::new(&mut buffer);
+
+        writer.write_bits(0b101, 3).unwrap();
+
+        // Fits without padding, but not with it.
+        assert_eq!(writer.write_bytes(b"ab"), Err("buffer too small"));
+        assert_eq!(writer.position(), 3);
+        assert_eq!(writer.as_bytes(), &[0b1010_0000]);
+    }
+
+    #[test]
+    fn mixed_writes_round_trip_layout() {
+        let mut buffer = [0u8; 5];
+        let mut writer = Writer::new(&mut buffer);
+
+        writer.write_bits(1, 1).unwrap();
+        writer.write_bytes(b"ok").unwrap();
+        writer.write_bits(0xF, 4).unwrap();
+        writer.align().unwrap();
+        writer.write_bits(0x7F, 7).unwrap();
+
+        assert_eq!(writer.as_bytes(), &[0x80, b'o', b'k', 0xF0, 0xFE]);
     }
 }
