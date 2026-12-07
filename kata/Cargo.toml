@@ -1,0 +1,16 @@
+[package]
+name = "kata"
+version = "0.1.0"
+edition = "2024"
+description = "A minimal binary codec for Rust."
+license = "MIT"
+
+[features]
+default = ["alloc"]
+alloc = []
+
+[[bench]]
+name = "codec"
+harness = false
+
+[dependencies]
