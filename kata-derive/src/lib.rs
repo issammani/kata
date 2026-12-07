@@ -28,10 +28,7 @@ pub fn derive_decode(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
 
     match parser::parse(input) {
-        Ok(_) => quote::quote! {
-            compile_error!("Decode derive is not implemented yet");
-        }
-        .into(),
+        Ok(schema) => codegen::decode::generate(&schema).into(),
         Err(error) => error.into_compile_error().into(),
     }
 }

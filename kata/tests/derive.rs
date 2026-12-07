@@ -1,6 +1,6 @@
 #![cfg(feature = "derive")]
 
-use kata::{encode_into, Encode, Error};
+use kata::{decode, encode_into, Decode, Encode, Error};
 
 #[test]
 fn encodes_named_struct() {
@@ -99,4 +99,84 @@ fn propagates_encoding_errors() {
         encode_into(&Value(42), &mut buffer),
         Err(Error::BufferTooSmall),
     );
+}
+
+#[test]
+fn decodes_named_struct() {
+    #[derive(Decode)]
+    struct Battery {
+        level: u8,
+        charging: bool,
+    }
+
+    let battery: Battery = decode(&[85, 0x80]).unwrap();
+
+    assert_eq!(battery.level, 85);
+    assert!(battery.charging);
+}
+
+#[test]
+fn decodes_tuple_struct() {
+    #[derive(Decode, Debug, PartialEq)]
+    struct Position(u16, u16);
+
+    let position: Position = decode(&[0, 10, 0, 20]).unwrap();
+
+    assert_eq!(position, Position(10, 20));
+}
+
+#[test]
+fn decodes_unit_struct() {
+    #[derive(Decode, Debug, PartialEq)]
+    struct Empty;
+
+    let value: Empty = decode(&[]).unwrap();
+
+    assert_eq!(value, Empty);
+}
+
+#[test]
+fn decodes_generic_struct() {
+    #[derive(Decode)]
+    struct Container<T> {
+        value: T,
+    }
+
+    let container: Container<u16> = decode(&[0, 42]).unwrap();
+
+    assert_eq!(container.value, 42);
+}
+
+#[test]
+fn round_trips_nested_structs() {
+    #[derive(Encode, Decode, Debug, PartialEq)]
+    struct Inner {
+        value: u8,
+    }
+
+    #[derive(Encode, Decode, Debug, PartialEq)]
+    struct Outer {
+        enabled: bool,
+        inner: Inner,
+    }
+
+    let original = Outer {
+        enabled: true,
+        inner: Inner { value: 42 },
+    };
+
+    let mut buffer = [0u8; 2];
+    let len = encode_into(&original, &mut buffer).unwrap();
+
+    let decoded: Outer = decode(&buffer[..len]).unwrap();
+
+    assert_eq!(decoded, original);
+}
+
+#[test]
+fn propagates_decoding_errors() {
+    #[derive(Decode, Debug, PartialEq)]
+    struct Value(u32);
+
+    assert_eq!(decode::<Value>(&[0]), Err(Error::UnexpectedEof),);
 }
