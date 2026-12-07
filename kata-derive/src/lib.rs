@@ -5,6 +5,7 @@
 use proc_macro::TokenStream;
 use syn::{parse_macro_input, DeriveInput};
 
+mod codegen;
 mod parser;
 
 #[allow(dead_code)]
@@ -16,10 +17,7 @@ pub fn derive_encode(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
 
     match parser::parse(input) {
-        Ok(_) => quote::quote! {
-            compile_error!("Encode derive is not implemented yet");
-        }
-        .into(),
+        Ok(schema) => codegen::encode::generate(&schema).into(),
         Err(error) => error.into_compile_error().into(),
     }
 }
