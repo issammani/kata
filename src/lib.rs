@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod bytes;
+mod composite;
 pub mod constraints;
 mod decode;
 mod encode;
