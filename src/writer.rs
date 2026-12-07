@@ -1,3 +1,4 @@
+use crate::cursor::Cursor;
 use crate::Error;
 
 /// Writes bits and bytes into a caller-provided buffer.
@@ -19,33 +20,31 @@ use crate::Error;
 /// ```
 pub struct Writer<'a> {
     buffer: &'a mut [u8],
-    position: usize,
+    cursor: Cursor,
 }
 
 impl<'a> Writer<'a> {
-    const BITS_PER_BYTE: usize = u8::BITS as usize;
-
     pub fn new(buffer: &'a mut [u8]) -> Self {
         Self {
             buffer,
-            position: 0,
+            cursor: Cursor::new(),
         }
     }
 
     /// Returns the current position in bits.
     pub fn position(&self) -> usize {
-        self.position
+        self.cursor.position()
     }
 
     /// Returns the number of bytes occupied by the written bits,
     /// including any partially written byte.
     pub fn len(&self) -> usize {
-        self.position.div_ceil(Self::BITS_PER_BYTE)
+        self.cursor.byte_len()
     }
 
     /// Returns whether no bits have been written.
     pub fn is_empty(&self) -> bool {
-        self.position == 0
+        self.cursor.position() == 0
     }
 
     /// Returns the portion of the buffer occupied by written bits.
@@ -65,11 +64,11 @@ impl<'a> Writer<'a> {
     /// ```
     pub fn write_bit(&mut self, bit: bool) -> Result<(), Error> {
         // Locate the byte containing the current bit position.
-        let byte = self.position / Self::BITS_PER_BYTE;
+        let byte = self.cursor.byte_index();
 
         // Convert the position within the byte to an MSB-first
         // shift. Position 0 corresponds to the highest bit.
-        let offset = (Self::BITS_PER_BYTE - 1) - self.position % Self::BITS_PER_BYTE;
+        let offset = self.cursor.bit_offset();
 
         let target = self.buffer.get_mut(byte).ok_or(Error::BufferTooSmall)?;
 
@@ -86,7 +85,7 @@ impl<'a> Writer<'a> {
             *target &= !mask;
         }
 
-        self.position += 1;
+        self.cursor.advance(1);
 
         Ok(())
     }
@@ -125,9 +124,7 @@ impl<'a> Writer<'a> {
 
         let width_in_bits = width as usize;
 
-        if self.position.is_multiple_of(Self::BITS_PER_BYTE)
-            && width_in_bits.is_multiple_of(Self::BITS_PER_BYTE)
-        {
+        if self.cursor.is_aligned() && width_in_bits.is_multiple_of(Cursor::BITS_PER_BYTE) {
             return self.write_aligned(value, width);
         }
 
@@ -161,7 +158,7 @@ impl<'a> Writer<'a> {
         //
         // position = 3: (8 - 3) % 8 = 5
         // position = 8: (8 - 0) % 8 = 0
-        let padding = self.padding();
+        let padding = self.cursor.padding();
         self.write_bits(0, padding as u32)
     }
 
@@ -186,10 +183,9 @@ impl<'a> Writer<'a> {
         // Include alignment padding in the capacity check.
         // Checked arithmetic prevents integer overflow when
         // calculating the required number of bits.
-        let required = bytes
-            .len()
-            .checked_mul(Self::BITS_PER_BYTE)
-            .and_then(|bits| bits.checked_add(self.padding()))
+        let required = self
+            .cursor
+            .aligned_bits(bytes.len())
             .ok_or(Error::BufferTooSmall)?;
 
         self.ensure_capacity(required)?;
@@ -197,11 +193,11 @@ impl<'a> Writer<'a> {
 
         // Once aligned, the payload can be copied directly
         // instead of writing each individual bit.
-        let start = self.position / Self::BITS_PER_BYTE;
+        let start = self.cursor.byte_index();
         let end = start + bytes.len();
 
         self.buffer[start..end].copy_from_slice(bytes);
-        self.position += bytes.len() * Self::BITS_PER_BYTE;
+        self.cursor.advance(bytes.len() * Cursor::BITS_PER_BYTE);
 
         Ok(())
     }
@@ -216,8 +212,8 @@ impl<'a> Writer<'a> {
     #[inline]
     fn write_aligned(&mut self, value: u64, width: u32) -> Result<(), Error> {
         let width_in_bits = width as usize;
-        let start = self.position / Self::BITS_PER_BYTE;
-        let len = width_in_bits / Self::BITS_PER_BYTE;
+        let start = self.cursor.byte_index();
+        let len = width_in_bits / Cursor::BITS_PER_BYTE;
         let end = start + len;
         let target = &mut self.buffer[start..end];
 
@@ -232,26 +228,15 @@ impl<'a> Writer<'a> {
             }
         }
 
-        self.position += width_in_bits;
+        self.cursor.advance(width_in_bits);
 
         Ok(())
-    }
-
-    fn padding(&self) -> usize {
-        (Self::BITS_PER_BYTE - self.position % Self::BITS_PER_BYTE) % Self::BITS_PER_BYTE
     }
 
     /// Checks whether the buffer can accommodate additional bits
     /// without modifying its contents or the current position.
     fn ensure_capacity(&self, bits: usize) -> Result<(), Error> {
-        let end = self
-            .position
-            .checked_add(bits)
-            .ok_or(Error::BufferTooSmall)?;
-
-        // Round up because even a single bit requires an entire
-        // byte of backing storage.
-        if end.div_ceil(Self::BITS_PER_BYTE) > self.buffer.len() {
+        if !self.cursor.fits(bits, self.buffer.len()) {
             return Err(Error::BufferTooSmall);
         }
 

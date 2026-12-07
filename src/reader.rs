@@ -1,3 +1,4 @@
+use crate::cursor::Cursor;
 use crate::Error;
 
 /// Reads bits and bytes from a caller-provided buffer.
@@ -17,22 +18,20 @@ use crate::Error;
 /// ```
 pub struct Reader<'a> {
     buffer: &'a [u8],
-    position: usize,
+    cursor: Cursor,
 }
 
 impl<'a> Reader<'a> {
-    const BITS_PER_BYTE: usize = u8::BITS as usize;
-
     pub fn new(buffer: &'a [u8]) -> Self {
         Self {
             buffer,
-            position: 0,
+            cursor: Cursor::new(),
         }
     }
 
     /// Returns the current position in bits.
     pub fn position(&self) -> usize {
-        self.position
+        self.cursor.position()
     }
 
     /// Reads a single bit at the current position.
@@ -47,11 +46,11 @@ impl<'a> Reader<'a> {
     /// ```
     pub fn read_bit(&mut self) -> Result<bool, Error> {
         // Locate the byte containing the current bit position.
-        let byte = self.position / Self::BITS_PER_BYTE;
+        let byte = self.cursor.byte_index();
 
         // Convert the position within the byte to an MSB-first
         // shift. Position 0 corresponds to the highest bit.
-        let offset = (Self::BITS_PER_BYTE - 1) - self.position % Self::BITS_PER_BYTE;
+        let offset = self.cursor.bit_offset();
 
         let source = self.buffer.get(byte).ok_or(Error::UnexpectedEof)?;
 
@@ -64,7 +63,7 @@ impl<'a> Reader<'a> {
         // 00000101 &  1 = 00000001
         let bit = (source >> offset) & 1 != 0;
 
-        self.position += 1;
+        self.cursor.advance(1);
 
         Ok(bit)
     }
@@ -96,9 +95,7 @@ impl<'a> Reader<'a> {
 
         let width_in_bits = width as usize;
 
-        if self.position.is_multiple_of(Self::BITS_PER_BYTE)
-            && width_in_bits.is_multiple_of(Self::BITS_PER_BYTE)
-        {
+        if self.cursor.is_aligned() && width_in_bits.is_multiple_of(Cursor::BITS_PER_BYTE) {
             return self.read_aligned(width);
         }
 
@@ -136,10 +133,10 @@ impl<'a> Reader<'a> {
     ///             position = 8
     /// ```
     pub fn align(&mut self) -> Result<(), Error> {
-        let padding = self.padding();
+        let padding = self.cursor.padding();
 
         self.ensure_capacity(padding)?;
-        self.position += padding;
+        self.cursor.advance(padding);
 
         Ok(())
     }
@@ -163,10 +160,7 @@ impl<'a> Reader<'a> {
         // Include alignment padding in the capacity check.
         // Checked arithmetic prevents integer overflow when
         // calculating the required number of bits.
-        let required = len
-            .checked_mul(Self::BITS_PER_BYTE)
-            .and_then(|bits| bits.checked_add(self.padding()))
-            .ok_or(Error::UnexpectedEof)?;
+        let required = self.cursor.aligned_bits(len).ok_or(Error::UnexpectedEof)?;
 
         self.ensure_capacity(required)?;
         self.align()?;
@@ -174,10 +168,10 @@ impl<'a> Reader<'a> {
         // Once aligned, borrow the requested bytes directly
         // from the original buffer instead of reconstructing
         // their contents bit by bit.
-        let start = self.position / Self::BITS_PER_BYTE;
+        let start = self.cursor.byte_index();
         let end = start + len;
 
-        self.position += len * Self::BITS_PER_BYTE;
+        self.cursor.advance(len * Cursor::BITS_PER_BYTE);
 
         Ok(&self.buffer[start..end])
     }
@@ -192,8 +186,8 @@ impl<'a> Reader<'a> {
     #[inline]
     fn read_aligned(&mut self, width: u32) -> Result<u64, Error> {
         let width_in_bits = width as usize;
-        let start = self.position / Self::BITS_PER_BYTE;
-        let len = width_in_bits / Self::BITS_PER_BYTE;
+        let start = self.cursor.byte_index();
+        let len = width_in_bits / Cursor::BITS_PER_BYTE;
         let end = start + len;
         let bytes = &self.buffer[start..end];
 
@@ -213,26 +207,15 @@ impl<'a> Reader<'a> {
             }
         };
 
-        self.position += width_in_bits;
+        self.cursor.advance(width_in_bits);
 
         Ok(value)
-    }
-
-    fn padding(&self) -> usize {
-        (Self::BITS_PER_BYTE - self.position % Self::BITS_PER_BYTE) % Self::BITS_PER_BYTE
     }
 
     /// Checks whether the buffer contains enough remaining bits
     /// without modifying the current position.
     fn ensure_capacity(&self, bits: usize) -> Result<(), Error> {
-        let end = self
-            .position
-            .checked_add(bits)
-            .ok_or(Error::UnexpectedEof)?;
-
-        // Round up because even a single bit requires an entire
-        // byte of backing storage.
-        if end.div_ceil(Self::BITS_PER_BYTE) > self.buffer.len() {
+        if !self.cursor.fits(bits, self.buffer.len()) {
             return Err(Error::UnexpectedEof);
         }
 

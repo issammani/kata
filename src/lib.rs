@@ -9,6 +9,7 @@ extern crate alloc;
 mod bytes;
 mod composite;
 pub mod constraints;
+mod cursor;
 mod decode;
 mod encode;
 mod error;
