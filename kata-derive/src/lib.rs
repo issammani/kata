@@ -4,6 +4,9 @@
 
 use proc_macro::TokenStream;
 
+#[allow(dead_code)]
+mod schema;
+
 /// Derives an implementation of Kata's Encode trait.
 #[proc_macro_derive(Encode, attributes(kata))]
 pub fn derive_encode(_input: TokenStream) -> TokenStream {
