@@ -1,0 +1,32 @@
+Kata: Shared bit cursor
+Date: Mon Dec  7 21:42:46 UTC 2026
+CPU: Apple M4 Pro
+OS: macOS 26.6.2
+Compiler: rustc 1.93.0-nightly (646a3f8c1 2025-12-02)
+
+    Finished `bench` profile [optimized] target(s) in 0.00s
+     Running benches/codec.rs (target/release/deps/codec-1674ac4a30a71dd8)
+Kata codec benchmarks
+Iterations per benchmark: 1000000
+
+Primitive: u64
+kata/encode                            4.30 ns/op     232.56 Mops/s
+native/encode                          0.70 ns/op    1437.73 Mops/s
+kata/decode                            2.25 ns/op     445.02 Mops/s
+native/decode                          0.64 ns/op    1569.24 Mops/s
+
+Constrained battery
+kata/encode                           22.37 ns/op      44.70 Mops/s
+manual/encode                          0.84 ns/op    1196.05 Mops/s
+kata/decode                            7.49 ns/op     133.60 Mops/s
+manual/decode                          1.03 ns/op     971.50 Mops/s
+
+Bounded byte slice: 128 bytes
+kata/encode                           11.46 ns/op      87.25 Mops/s
+manual/encode                          4.54 ns/op     220.06 Mops/s
+kata/decode                            5.97 ns/op     167.62 Mops/s
+manual/decode                          0.65 ns/op    1535.80 Mops/s
+
+Boolean array: 64 elements
+kata/encode                          187.81 ns/op       5.32 Mops/s
+kata/decode                          200.56 ns/op       4.99 Mops/s
