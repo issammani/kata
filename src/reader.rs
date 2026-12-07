@@ -1,3 +1,5 @@
+use crate::Error;
+
 /// Reads bits and bytes from a caller-provided buffer.
 ///
 /// Bits are read most significant bit first (MSB-first).
@@ -20,7 +22,6 @@ pub struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     const BITS_PER_BYTE: usize = u8::BITS as usize;
-    const UNEXPECTED_EOF: &'static str = "unexpected end of input";
 
     pub fn new(buffer: &'a [u8]) -> Self {
         Self {
@@ -44,7 +45,7 @@ impl<'a> Reader<'a> {
     ///            └─────────────┘
     ///                 byte
     /// ```
-    pub fn read_bit(&mut self) -> Result<bool, &'static str> {
+    pub fn read_bit(&mut self) -> Result<bool, Error> {
         // Locate the byte containing the current bit position.
         let byte = self.position / Self::BITS_PER_BYTE;
 
@@ -52,7 +53,7 @@ impl<'a> Reader<'a> {
         // shift. Position 0 corresponds to the highest bit.
         let offset = (Self::BITS_PER_BYTE - 1) - self.position % Self::BITS_PER_BYTE;
 
-        let source = self.buffer.get(byte).ok_or(Self::UNEXPECTED_EOF)?;
+        let source = self.buffer.get(byte).ok_or(Error::UnexpectedEof)?;
 
         // Isolate the requested bit by shifting it to the
         // least significant position.
@@ -80,9 +81,9 @@ impl<'a> Reader<'a> {
     ///
     /// Result: 1010 1011 1100 (0xABC)
     /// ```
-    pub fn read_bits(&mut self, width: u32) -> Result<u64, &'static str> {
+    pub fn read_bits(&mut self, width: u32) -> Result<u64, Error> {
         if width > u64::BITS {
-            return Err("invalid bit width");
+            return Err(Error::InvalidBitWidth);
         }
 
         // Check capacity before reading anything so a failed
@@ -122,7 +123,7 @@ impl<'a> Reader<'a> {
     ///             ^
     ///             position = 8
     /// ```
-    pub fn align(&mut self) -> Result<(), &'static str> {
+    pub fn align(&mut self) -> Result<(), Error> {
         let padding = self.padding();
 
         self.ensure_capacity(padding)?;
@@ -146,14 +147,14 @@ impl<'a> Reader<'a> {
     ///
     /// read_bytes(3) = b"hel"
     /// ```
-    pub fn read_bytes(&mut self, len: usize) -> Result<&'a [u8], &'static str> {
+    pub fn read_bytes(&mut self, len: usize) -> Result<&'a [u8], Error> {
         // Include alignment padding in the capacity check.
         // Checked arithmetic prevents integer overflow when
         // calculating the required number of bits.
         let required = len
             .checked_mul(Self::BITS_PER_BYTE)
             .and_then(|bits| bits.checked_add(self.padding()))
-            .ok_or(Self::UNEXPECTED_EOF)?;
+            .ok_or(Error::UnexpectedEof)?;
 
         self.ensure_capacity(required)?;
         self.align()?;
@@ -175,16 +176,16 @@ impl<'a> Reader<'a> {
 
     /// Checks whether the buffer contains enough remaining bits
     /// without modifying the current position.
-    fn ensure_capacity(&self, bits: usize) -> Result<(), &'static str> {
+    fn ensure_capacity(&self, bits: usize) -> Result<(), Error> {
         let end = self
             .position
             .checked_add(bits)
-            .ok_or(Self::UNEXPECTED_EOF)?;
+            .ok_or(Error::UnexpectedEof)?;
 
         // Round up because even a single bit requires an entire
         // byte of backing storage.
         if end.div_ceil(Self::BITS_PER_BYTE) > self.buffer.len() {
-            return Err(Self::UNEXPECTED_EOF);
+            return Err(Error::UnexpectedEof);
         }
 
         Ok(())
@@ -249,7 +250,7 @@ mod tests {
     fn read_bits_rejects_invalid_width() {
         let mut reader = Reader::new(&[0xFF; 16]);
 
-        assert_eq!(reader.read_bits(u64::BITS + 1), Err("invalid bit width"));
+        assert_eq!(reader.read_bits(u64::BITS + 1), Err(Error::InvalidBitWidth));
 
         assert_eq!(reader.position(), 0);
     }
@@ -259,7 +260,7 @@ mod tests {
         let mut reader = Reader::new(&[0b1010_0000]);
 
         assert_eq!(reader.read_bits(3), Ok(5));
-        assert_eq!(reader.read_bits(6), Err("unexpected end of input"));
+        assert_eq!(reader.read_bits(6), Err(Error::UnexpectedEof));
         assert_eq!(reader.position(), 3);
     }
 
@@ -267,7 +268,7 @@ mod tests {
     fn read_bit_fails_when_exhausted() {
         let mut reader = Reader::new(&[]);
 
-        assert_eq!(reader.read_bit(), Err("unexpected end of input"));
+        assert_eq!(reader.read_bit(), Err(Error::UnexpectedEof));
         assert_eq!(reader.position(), 0);
     }
 
@@ -329,7 +330,7 @@ mod tests {
 
         reader.read_bits(3).unwrap();
 
-        assert_eq!(reader.read_bytes(2), Err("unexpected end of input"));
+        assert_eq!(reader.read_bytes(2), Err(Error::UnexpectedEof));
 
         assert_eq!(reader.position(), 3);
     }
@@ -338,10 +339,7 @@ mod tests {
     fn read_bytes_rejects_length_overflow() {
         let mut reader = Reader::new(&[]);
 
-        assert_eq!(
-            reader.read_bytes(usize::MAX),
-            Err("unexpected end of input")
-        );
+        assert_eq!(reader.read_bytes(usize::MAX), Err(Error::UnexpectedEof));
 
         assert_eq!(reader.position(), 0);
     }

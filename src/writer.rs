@@ -1,3 +1,5 @@
+use crate::Error;
+
 /// Writes bits and bytes into a caller-provided buffer.
 ///
 /// Bits are written most significant bit first (MSB-first).
@@ -22,7 +24,6 @@ pub struct Writer<'a> {
 
 impl<'a> Writer<'a> {
     const BITS_PER_BYTE: usize = u8::BITS as usize;
-    const BUFFER_TOO_SMALL: &'static str = "buffer too small";
 
     pub fn new(buffer: &'a mut [u8]) -> Self {
         Self {
@@ -62,7 +63,7 @@ impl<'a> Writer<'a> {
     ///            └─────────────┘
     ///                 byte
     /// ```
-    pub fn write_bit(&mut self, bit: bool) -> Result<(), &'static str> {
+    pub fn write_bit(&mut self, bit: bool) -> Result<(), Error> {
         // Locate the byte containing the current bit position.
         let byte = self.position / Self::BITS_PER_BYTE;
 
@@ -70,7 +71,7 @@ impl<'a> Writer<'a> {
         // shift. Position 0 corresponds to the highest bit.
         let offset = (Self::BITS_PER_BYTE - 1) - self.position % Self::BITS_PER_BYTE;
 
-        let target = self.buffer.get_mut(byte).ok_or(Self::BUFFER_TOO_SMALL)?;
+        let target = self.buffer.get_mut(byte).ok_or(Error::BufferTooSmall)?;
 
         // Create a mask containing only the bit we want to modify.
         // For example, an offset of 5 produces:
@@ -103,15 +104,15 @@ impl<'a> Writer<'a> {
     /// Byte 0: 1010 1011
     /// Byte 1: 1100 ....
     /// ```
-    pub fn write_bits(&mut self, value: u64, width: u32) -> Result<(), &'static str> {
+    pub fn write_bits(&mut self, value: u64, width: u32) -> Result<(), Error> {
         if width > u64::BITS {
-            return Err("invalid bit width");
+            return Err(Error::InvalidBitWidth);
         }
 
         // Any remaining set bits after shifting indicate that
         // the value cannot be represented using the given width.
         if width < u64::BITS && value >> width != 0 {
-            return Err("value exceeds bit width");
+            return Err(Error::ValueExceedsBitWidth);
         }
 
         // Check capacity before writing anything so a failed
@@ -142,7 +143,7 @@ impl<'a> Writer<'a> {
     ///            └───┘
     ///            padding
     /// ```
-    pub fn align(&mut self) -> Result<(), &'static str> {
+    pub fn align(&mut self) -> Result<(), Error> {
         // The second modulo ensures that an already aligned
         // position requires zero padding rather than eight bits.
         //
@@ -169,7 +170,7 @@ impl<'a> Writer<'a> {
     ///     ↑
     /// Zero padding
     /// ```
-    pub fn write_bytes(&mut self, bytes: &[u8]) -> Result<(), &'static str> {
+    pub fn write_bytes(&mut self, bytes: &[u8]) -> Result<(), Error> {
         // Include alignment padding in the capacity check.
         // Checked arithmetic prevents integer overflow when
         // calculating the required number of bits.
@@ -177,7 +178,7 @@ impl<'a> Writer<'a> {
             .len()
             .checked_mul(Self::BITS_PER_BYTE)
             .and_then(|bits| bits.checked_add(self.padding()))
-            .ok_or(Self::BUFFER_TOO_SMALL)?;
+            .ok_or(Error::BufferTooSmall)?;
 
         self.ensure_capacity(required)?;
         self.align()?;
@@ -199,16 +200,16 @@ impl<'a> Writer<'a> {
 
     /// Checks whether the buffer can accommodate additional bits
     /// without modifying its contents or the current position.
-    fn ensure_capacity(&self, bits: usize) -> Result<(), &'static str> {
+    fn ensure_capacity(&self, bits: usize) -> Result<(), Error> {
         let end = self
             .position
             .checked_add(bits)
-            .ok_or(Self::BUFFER_TOO_SMALL)?;
+            .ok_or(Error::BufferTooSmall)?;
 
         // Round up because even a single bit requires an entire
         // byte of backing storage.
         if end.div_ceil(Self::BITS_PER_BYTE) > self.buffer.len() {
-            return Err(Self::BUFFER_TOO_SMALL);
+            return Err(Error::BufferTooSmall);
         }
 
         Ok(())
@@ -293,7 +294,7 @@ mod tests {
         let mut writer = Writer::new(&mut buffer);
 
         assert_eq!(writer.write_bits(0, 0), Ok(()));
-        assert_eq!(writer.write_bits(1, 0), Err("value exceeds bit width"));
+        assert_eq!(writer.write_bits(1, 0), Err(Error::ValueExceedsBitWidth));
         assert!(writer.is_empty());
     }
 
@@ -304,7 +305,7 @@ mod tests {
 
         assert_eq!(
             writer.write_bits(0, u64::BITS + 1),
-            Err("invalid bit width")
+            Err(Error::InvalidBitWidth)
         );
         assert!(writer.is_empty());
     }
@@ -314,7 +315,7 @@ mod tests {
         let mut buffer = [0u8; 1];
         let mut writer = Writer::new(&mut buffer);
 
-        assert_eq!(writer.write_bits(8, 3), Err("value exceeds bit width"));
+        assert_eq!(writer.write_bits(8, 3), Err(Error::ValueExceedsBitWidth));
         assert!(writer.is_empty());
     }
 
@@ -325,7 +326,7 @@ mod tests {
 
         writer.write_bits(0b101, 3).unwrap();
 
-        assert_eq!(writer.write_bits(0x3F, 6), Err("buffer too small"));
+        assert_eq!(writer.write_bits(0x3F, 6), Err(Error::BufferTooSmall));
         assert_eq!(writer.position(), 3);
         assert_eq!(writer.as_bytes(), &[0b1010_0000]);
     }
@@ -335,7 +336,7 @@ mod tests {
         let mut buffer = [];
         let mut writer = Writer::new(&mut buffer);
 
-        assert_eq!(writer.write_bit(true), Err("buffer too small"));
+        assert_eq!(writer.write_bit(true), Err(Error::BufferTooSmall));
         assert_eq!(writer.position(), 0);
     }
 
@@ -405,7 +406,7 @@ mod tests {
         writer.write_bits(0b101, 3).unwrap();
 
         // Fits without padding, but not with it.
-        assert_eq!(writer.write_bytes(b"ab"), Err("buffer too small"));
+        assert_eq!(writer.write_bytes(b"ab"), Err(Error::BufferTooSmall));
         assert_eq!(writer.position(), 3);
         assert_eq!(writer.as_bytes(), &[0b1010_0000]);
     }

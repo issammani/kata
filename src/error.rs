@@ -1,0 +1,25 @@
+use core::fmt;
+
+/// An error encountered while encoding or decoding a value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Error {
+    /// The output buffer has insufficient space.
+    BufferTooSmall,
+
+    /// The input buffer contains insufficient data.
+    UnexpectedEof,
+
+    /// The requested bit width is unsupported.
+    InvalidBitWidth,
+
+    /// The value cannot be represented using the requested bit width.
+    ValueExceedsBitWidth,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(self, f)
+    }
+}
+
+impl core::error::Error for Error {}
