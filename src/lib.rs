@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod bytes;
+pub mod constraints;
 mod decode;
 mod encode;
 mod error;
@@ -11,6 +12,7 @@ mod reader;
 mod types;
 mod writer;
 
+pub use constraints::Range;
 pub use decode::{decode, Decode};
 pub use encode::{encode_into, Encode};
 pub use error::Error;

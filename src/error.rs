@@ -13,6 +13,8 @@ pub enum Error {
     ValueExceedsBitWidth,
     /// The encoded length exceeds the platform's addressable size.
     LengthOverflow,
+    /// The value falls outside the supported range.
+    ValueOutOfRange,
 }
 
 impl fmt::Display for Error {
