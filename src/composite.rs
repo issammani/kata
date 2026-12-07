@@ -38,23 +38,13 @@ impl<'a, T: Decode<'a>> Decode<'a> for Option<T> {
 /// ```
 impl<T: Encode, const N: usize> Encode for [T; N] {
     fn encode_to(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-        for value in self {
-            value.encode_to(writer)?;
-        }
-
-        Ok(())
+        T::encode_slice(self, writer)
     }
 }
 
 impl<'a, T: Decode<'a>, const N: usize> Decode<'a> for [T; N] {
     fn decode_from(reader: &mut Reader<'a>) -> Result<Self, Error> {
-        let mut values: [Option<T>; N] = core::array::from_fn(|_| None);
-
-        for value in &mut values {
-            *value = Some(T::decode_from(reader)?);
-        }
-
-        Ok(values.map(Option::unwrap))
+        T::decode_array::<N>(reader)
     }
 }
 
@@ -145,5 +135,50 @@ mod tests {
         assert_eq!(writer.as_bytes(), &[0b1101_0000]);
 
         assert_eq!(decode::<[Option<bool>; 3]>(&buffer), Ok(original));
+    }
+
+    #[test]
+    fn boolean_array_encodes_full_native_width() {
+        let original = [true; 64];
+        let mut buffer = [0u8; 8];
+
+        assert_eq!(encode_into(&original, &mut buffer), Ok(8));
+        assert_eq!(buffer, [0xFF; 8]);
+
+        assert_eq!(decode::<[bool; 64]>(&buffer), Ok(original));
+    }
+
+    #[test]
+    fn boolean_array_spans_multiple_chunks() {
+        let original: [bool; 130] = core::array::from_fn(|index| index.is_multiple_of(3));
+
+        let mut buffer = [0u8; 17];
+
+        assert_eq!(encode_into(&original, &mut buffer), Ok(17));
+        assert_eq!(decode::<[bool; 130]>(&buffer), Ok(original));
+    }
+
+    #[test]
+    fn boolean_array_supports_unaligned_encoding() {
+        let original = [true, false, true, true];
+        let mut buffer = [0u8; 1];
+        let mut writer = Writer::new(&mut buffer);
+
+        writer.write_bit(true).unwrap();
+        original.encode_to(&mut writer).unwrap();
+        writer.write_bit(false).unwrap();
+
+        assert_eq!(writer.position(), 6);
+        assert_eq!(writer.as_bytes(), &[0b1101_1000]);
+
+        let mut reader = Reader::new(&buffer);
+
+        assert!(reader.read_bit().unwrap());
+
+        let decoded = <[bool; 4]>::decode_from(&mut reader).unwrap();
+
+        assert_eq!(decoded, original);
+        assert!(!reader.read_bit().unwrap());
+        assert_eq!(reader.position(), 6);
     }
 }

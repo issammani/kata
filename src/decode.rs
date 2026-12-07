@@ -10,6 +10,21 @@ pub trait Decode<'a>: Sized {
     /// Multiple values can be decoded consecutively without
     /// requiring byte alignment between them.
     fn decode_from(reader: &mut Reader<'a>) -> Result<Self, Error>;
+
+    /// Decodes a fixed number of consecutive values.
+    ///
+    /// Types may override this method to decode multiple
+    /// values more efficiently.
+    fn decode_array<const N: usize>(reader: &mut Reader<'a>) -> Result<[Self; N], Error> {
+        let mut values: [Option<Self>; N] = core::array::from_fn(|_| None);
+
+        for value in &mut values {
+            *value = Some(Self::decode_from(reader)?);
+        }
+
+        Ok(values.map(Option::unwrap))
+    }
+
     /// Decodes a value from a caller-provided buffer.
     /// Reading starts at the beginning of the buffer.
     /// Any remaining bits or bytes are ignored.

@@ -8,6 +8,22 @@ pub trait Encode {
     /// Multiple values can be encoded consecutively without
     /// introducing unnecessary padding between them.
     fn encode_to(&self, writer: &mut Writer<'_>) -> Result<(), Error>;
+
+    /// Encodes consecutive values without a length prefix.
+    ///
+    /// Types may override this method to encode multiple
+    /// values more efficiently.
+    fn encode_slice(values: &[Self], writer: &mut Writer<'_>) -> Result<(), Error>
+    where
+        Self: Sized,
+    {
+        for value in values {
+            value.encode_to(writer)?;
+        }
+
+        Ok(())
+    }
+
     /// Encodes the value into a caller-provided buffer.
     ///
     /// Returns the number of bytes occupied by the encoded

@@ -4,11 +4,42 @@ impl Encode for bool {
     fn encode_to(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
         writer.write_bit(*self)
     }
+
+    fn encode_slice(values: &[Self], writer: &mut Writer<'_>) -> Result<(), Error> {
+        for chunk in values.chunks(u64::BITS as usize) {
+            let mut packed = 0u64;
+
+            for &value in chunk {
+                packed = (packed << 1) | u64::from(value);
+            }
+
+            writer.write_bits(packed, chunk.len() as u32)?;
+        }
+
+        Ok(())
+    }
 }
 
 impl Decode<'_> for bool {
     fn decode_from(reader: &mut Reader<'_>) -> Result<Self, Error> {
         reader.read_bit()
+    }
+
+    fn decode_array<const N: usize>(reader: &mut Reader<'_>) -> Result<[Self; N], Error> {
+        let mut values = [false; N];
+
+        for chunk in values.chunks_mut(u64::BITS as usize) {
+            let width = chunk.len();
+            let packed = reader.read_bits(width as u32)?;
+
+            for (index, value) in chunk.iter_mut().enumerate() {
+                let shift = width - index - 1;
+
+                *value = ((packed >> shift) & 1) != 0;
+            }
+        }
+
+        Ok(values)
     }
 }
 
