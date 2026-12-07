@@ -1,12 +1,14 @@
 //! A minimal, dependency-free binary codec for Rust.
 
 #![forbid(unsafe_code)]
+mod decode;
 mod encode;
 mod error;
 mod layout;
 mod reader;
 mod writer;
 
+pub use decode::{decode, Decode};
 pub use encode::{encode_into, Encode};
 pub use error::Error;
 pub use layout::Optimization;
