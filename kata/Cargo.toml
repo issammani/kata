@@ -8,9 +8,11 @@ license = "MIT"
 [features]
 default = ["alloc"]
 alloc = []
+derive = ["dep:kata-derive"]
 
 [[bench]]
 name = "codec"
 harness = false
 
 [dependencies]
+kata-derive = { version = "0.1.0", path = "../kata-derive", optional = true }

@@ -1,0 +1,14 @@
+[package]
+name = "kata-derive"
+version = "0.1.0"
+edition = "2024"
+description = "Derive macros for Kata."
+license = "MIT"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+syn = "2"
+quote = "1"
+proc-macro2 = "1"

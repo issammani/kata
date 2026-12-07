@@ -27,3 +27,6 @@ pub use error::Error;
 pub use layout::Optimization;
 pub use reader::Reader;
 pub use writer::Writer;
+
+#[cfg(feature = "derive")]
+pub use kata_derive::{Decode, Encode};
