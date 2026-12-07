@@ -9,4 +9,8 @@ license = "MIT"
 default = ["alloc"]
 alloc = []
 
+[[bench]]
+name = "codec"
+harness = false
+
 [dependencies]
