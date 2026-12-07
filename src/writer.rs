@@ -128,17 +128,7 @@ impl<'a> Writer<'a> {
             return self.write_aligned(value, width);
         }
 
-        // Visit the requested bits from most significant to least
-        // significant.
-        //
-        // For value = 5 and width = 3:
-        //
-        // shift 2: (101 >> 2) & 1 = 1
-        // shift 1: (101 >> 1) & 1 = 0
-        // shift 0: (101 >> 0) & 1 = 1
-        for shift in (0..width).rev() {
-            self.write_bit((value >> shift) & 1 != 0)?;
-        }
+        self.write_unaligned(value, width_in_bits);
 
         Ok(())
     }
@@ -200,6 +190,29 @@ impl<'a> Writer<'a> {
         self.cursor.advance(bytes.len() * Cursor::BITS_PER_BYTE);
 
         Ok(())
+    }
+
+    /// Writes the largest available chunk into each successive byte.
+    /// The caller must validate the value, width and capacity first.
+    /// Benchmarks show that inlining this method reduces aligned
+    /// integer throughput.
+    #[inline(never)]
+    fn write_unaligned(&mut self, value: u64, width: usize) {
+        let mut remaining = width;
+
+        while remaining > 0 {
+            let available = self.cursor.remaining_in_byte();
+            let count = remaining.min(available);
+            let shift = available - count;
+            let mask = u8::MAX >> (Cursor::BITS_PER_BYTE - count);
+            let chunk = ((value >> (remaining - count)) as u8) & mask;
+            let target = &mut self.buffer[self.cursor.byte_index()];
+
+            // Clear only the destination bits, then insert the chunk.
+            *target = (*target & !(mask << shift)) | (chunk << shift);
+            self.cursor.advance(count);
+            remaining -= count;
+        }
     }
 
     /// Writes a whole number of bytes at a byte-aligned position.
@@ -463,5 +476,15 @@ mod tests {
 
         assert_eq!(writer.position(), 32);
         assert_eq!(buffer, [0x12, 0x34, 0x56, 0x78, 0xFF]);
+    }
+
+    #[test]
+    fn unaligned_full_width_write_preserves_neighbors() {
+        let mut buffer = [0xFF; 9];
+        let mut writer = Writer::new(&mut buffer);
+        writer.write_bits(7, 3).unwrap();
+        writer.write_bits(0, 64).unwrap();
+        assert_eq!(writer.position(), 67);
+        assert_eq!(buffer, [0xE0, 0, 0, 0, 0, 0, 0, 0, 0x1F]);
     }
 }

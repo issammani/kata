@@ -23,6 +23,11 @@ impl Cursor {
         (Self::BITS_PER_BYTE - 1) - self.position % Self::BITS_PER_BYTE
     }
 
+    /// Returns the number of bits available in the current byte.
+    pub(crate) fn remaining_in_byte(&self) -> usize {
+        self.bit_offset() + 1
+    }
+
     pub(crate) fn byte_len(&self) -> usize {
         self.position.div_ceil(Self::BITS_PER_BYTE)
     }

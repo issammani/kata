@@ -99,21 +99,7 @@ impl<'a> Reader<'a> {
             return self.read_aligned(width);
         }
 
-        let mut value = 0u64;
-
-        // Shift the accumulated value left to make room for
-        // each incoming bit.
-        //
-        // For an input of 101:
-        //
-        // (000 << 1) | 1 = 001
-        // (001 << 1) | 0 = 010
-        // (010 << 1) | 1 = 101
-        for _ in 0..width {
-            value = (value << 1) | u64::from(self.read_bit()?);
-        }
-
-        Ok(value)
+        Ok(self.read_unaligned(width_in_bits))
     }
 
     /// Advances to the next byte boundary.
@@ -174,6 +160,31 @@ impl<'a> Reader<'a> {
         self.cursor.advance(len * Cursor::BITS_PER_BYTE);
 
         Ok(&self.buffer[start..end])
+    }
+
+    /// Reads the largest available chunk from each successive byte.
+    /// The caller must validate the width and capacity first.
+    /// Benchmarks show that inlining this method reduces aligned
+    /// integer throughput.
+    #[inline(never)]
+    fn read_unaligned(&mut self, width: usize) -> u64 {
+        let mut remaining = width;
+        let mut value = 0u64;
+
+        while remaining > 0 {
+            let available = self.cursor.remaining_in_byte();
+            let count = remaining.min(available);
+            let shift = available - count;
+            let mask = u8::MAX >> (Cursor::BITS_PER_BYTE - count);
+            let byte = self.buffer[self.cursor.byte_index()];
+            let chunk = (byte >> shift) & mask;
+
+            value = (value << count) | u64::from(chunk);
+            self.cursor.advance(count);
+            remaining -= count;
+        }
+
+        value
     }
 
     /// Reads a whole number of bytes at a byte-aligned position.
@@ -428,5 +439,14 @@ mod tests {
         assert_eq!(reader.read_bits(24), Ok(0x345678));
         assert_eq!(reader.position(), 32);
         assert_eq!(reader.read_bits(8), Ok(0xFF));
+    }
+
+    #[test]
+    fn unaligned_full_width_read() {
+        let mut reader = Reader::new(&[0xFF; 9]);
+        assert_eq!(reader.read_bits(3), Ok(7));
+        assert_eq!(reader.read_bits(64), Ok(u64::MAX));
+        assert_eq!(reader.position(), 67);
+        assert_eq!(reader.read_bits(5), Ok(31));
     }
 }
