@@ -90,21 +90,16 @@ impl<'a> Reader<'a> {
         // operation does not leave a partially consumed value.
         self.ensure_capacity(width as usize)?;
 
+        if width == 0 {
+            return Ok(0);
+        }
+
         let width_in_bits = width as usize;
 
         if self.position.is_multiple_of(Self::BITS_PER_BYTE)
             && width_in_bits.is_multiple_of(Self::BITS_PER_BYTE)
         {
-            let start = self.position / Self::BITS_PER_BYTE;
-            let len = width_in_bits / Self::BITS_PER_BYTE;
-            let end = start + len;
-            let mut bytes = [0u8; core::mem::size_of::<u64>()];
-            let offset = bytes.len() - len;
-
-            bytes[offset..].copy_from_slice(&self.buffer[start..end]);
-            self.position += width_in_bits;
-
-            return Ok(u64::from_be_bytes(bytes));
+            return self.read_aligned(width);
         }
 
         let mut value = 0u64;
@@ -185,6 +180,42 @@ impl<'a> Reader<'a> {
         self.position += len * Self::BITS_PER_BYTE;
 
         Ok(&self.buffer[start..end])
+    }
+
+    /// Reads a whole number of bytes at a byte-aligned position.
+    ///
+    /// Native integer widths use fixed-size big-endian conversions
+    /// to avoid bit-by-bit processing and dynamically sized copies.
+    /// Other byte widths use the generic byte-copy path.
+    ///
+    /// The caller must validate the width and buffer capacity first.
+    #[inline]
+    fn read_aligned(&mut self, width: u32) -> Result<u64, Error> {
+        let width_in_bits = width as usize;
+        let start = self.position / Self::BITS_PER_BYTE;
+        let len = width_in_bits / Self::BITS_PER_BYTE;
+        let end = start + len;
+        let bytes = &self.buffer[start..end];
+
+        let value = match width {
+            u8::BITS => u64::from(bytes[0]),
+            u16::BITS => u64::from(u16::from_be_bytes([bytes[0], bytes[1]])),
+            u32::BITS => u64::from(u32::from_be_bytes(
+                bytes.try_into().map_err(|_| Error::UnexpectedEof)?,
+            )),
+            u64::BITS => u64::from_be_bytes(bytes.try_into().map_err(|_| Error::UnexpectedEof)?),
+            _ => {
+                let mut value = [0u8; core::mem::size_of::<u64>()];
+                let offset = value.len() - len;
+
+                value[offset..].copy_from_slice(bytes);
+                u64::from_be_bytes(value)
+            }
+        };
+
+        self.position += width_in_bits;
+
+        Ok(value)
     }
 
     fn padding(&self) -> usize {

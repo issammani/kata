@@ -119,20 +119,16 @@ impl<'a> Writer<'a> {
         // operation does not leave a partially written value.
         self.ensure_capacity(width as usize)?;
 
+        if width == 0 {
+            return Ok(());
+        }
+
         let width_in_bits = width as usize;
 
         if self.position.is_multiple_of(Self::BITS_PER_BYTE)
             && width_in_bits.is_multiple_of(Self::BITS_PER_BYTE)
         {
-            let start = self.position / Self::BITS_PER_BYTE;
-            let len = width_in_bits / Self::BITS_PER_BYTE;
-            let end = start + len;
-            let bytes = value.to_be_bytes();
-
-            self.buffer[start..end].copy_from_slice(&bytes[bytes.len() - len..]);
-            self.position += width_in_bits;
-
-            return Ok(());
+            return self.write_aligned(value, width);
         }
 
         // Visit the requested bits from most significant to least
@@ -206,6 +202,37 @@ impl<'a> Writer<'a> {
 
         self.buffer[start..end].copy_from_slice(bytes);
         self.position += bytes.len() * Self::BITS_PER_BYTE;
+
+        Ok(())
+    }
+
+    /// Writes a whole number of bytes at a byte-aligned position.
+    ///
+    /// Native integer widths use fixed-size big-endian conversions
+    /// to avoid bit-by-bit processing and dynamically sized copies.
+    /// Other byte widths use the generic byte-copy path.
+    ///
+    /// The caller must validate the width and buffer capacity first.
+    #[inline]
+    fn write_aligned(&mut self, value: u64, width: u32) -> Result<(), Error> {
+        let width_in_bits = width as usize;
+        let start = self.position / Self::BITS_PER_BYTE;
+        let len = width_in_bits / Self::BITS_PER_BYTE;
+        let end = start + len;
+        let target = &mut self.buffer[start..end];
+
+        match width {
+            u8::BITS => target[0] = value as u8,
+            u16::BITS => target.copy_from_slice(&(value as u16).to_be_bytes()),
+            u32::BITS => target.copy_from_slice(&(value as u32).to_be_bytes()),
+            u64::BITS => target.copy_from_slice(&value.to_be_bytes()),
+            _ => {
+                let bytes = value.to_be_bytes();
+                target.copy_from_slice(&bytes[bytes.len() - len..]);
+            }
+        }
+
+        self.position += width_in_bits;
 
         Ok(())
     }
