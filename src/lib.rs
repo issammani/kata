@@ -12,7 +12,7 @@ mod reader;
 mod types;
 mod writer;
 
-pub use constraints::Range;
+pub use constraints::{DecodeLength, EncodeLength, Range};
 pub use decode::{decode, Decode};
 pub use encode::{encode_into, Encode};
 pub use error::Error;
