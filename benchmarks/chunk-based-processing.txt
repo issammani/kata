@@ -1,0 +1,33 @@
+Kata: Chunk-based bit processing
+Date: Mon Dec  7 21:50:12 UTC 2026
+CPU: Apple M4 Pro
+OS: macOS 26.6.2
+Compiler: rustc 1.93.0-nightly (646a3f8c1 2025-12-02)
+
+   Compiling kata v0.1.0 (/Users/issam/sandbox/kata)
+    Finished `bench` profile [optimized] target(s) in 1.39s
+     Running benches/codec.rs (target/release/deps/codec-1674ac4a30a71dd8)
+Kata codec benchmarks
+Iterations per benchmark: 1000000
+
+Primitive: u64
+kata/encode                            6.32 ns/op     158.33 Mops/s
+native/encode                          1.03 ns/op     970.29 Mops/s
+kata/decode                            3.59 ns/op     278.36 Mops/s
+native/decode                          0.94 ns/op    1065.29 Mops/s
+
+Constrained battery
+kata/encode                            9.41 ns/op     106.23 Mops/s
+manual/encode                          0.87 ns/op    1152.96 Mops/s
+kata/decode                            5.25 ns/op     190.32 Mops/s
+manual/decode                          0.99 ns/op    1006.92 Mops/s
+
+Bounded byte slice: 128 bytes
+kata/encode                           11.34 ns/op      88.15 Mops/s
+manual/encode                          4.70 ns/op     212.87 Mops/s
+kata/decode                            5.98 ns/op     167.18 Mops/s
+manual/decode                          0.64 ns/op    1574.28 Mops/s
+
+Boolean array: 64 elements
+kata/encode                          186.79 ns/op       5.35 Mops/s
+kata/decode                          200.57 ns/op       4.99 Mops/s
