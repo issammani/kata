@@ -2,6 +2,9 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "alloc")]
+extern crate alloc;
+
 mod bytes;
 mod composite;
 pub mod constraints;
@@ -9,6 +12,8 @@ mod decode;
 mod encode;
 mod error;
 mod layout;
+#[cfg(feature = "alloc")]
+mod owned;
 mod reader;
 mod types;
 mod writer;

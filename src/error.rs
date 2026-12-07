@@ -23,6 +23,12 @@ pub enum Error {
 
     /// The specified range is invalid or unsupported by the type.
     InvalidRange,
+
+    /// The input contains an invalid UTF-8 sequence.
+    InvalidUtf8,
+
+    /// Memory could not be allocated for the decoded value.
+    AllocationFailed,
 }
 
 impl fmt::Display for Error {
