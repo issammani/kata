@@ -119,6 +119,22 @@ impl<'a> Writer<'a> {
         // operation does not leave a partially written value.
         self.ensure_capacity(width as usize)?;
 
+        let width_in_bits = width as usize;
+
+        if self.position.is_multiple_of(Self::BITS_PER_BYTE)
+            && width_in_bits.is_multiple_of(Self::BITS_PER_BYTE)
+        {
+            let start = self.position / Self::BITS_PER_BYTE;
+            let len = width_in_bits / Self::BITS_PER_BYTE;
+            let end = start + len;
+            let bytes = value.to_be_bytes();
+
+            self.buffer[start..end].copy_from_slice(&bytes[bytes.len() - len..]);
+            self.position += width_in_bits;
+
+            return Ok(());
+        }
+
         // Visit the requested bits from most significant to least
         // significant.
         //
@@ -423,5 +439,17 @@ mod tests {
         writer.write_bits(0x7F, 7).unwrap();
 
         assert_eq!(writer.as_bytes(), &[0x80, b'o', b'k', 0xF0, 0xFE]);
+    }
+
+    #[test]
+    fn aligned_write_preserves_surrounding_bytes() {
+        let mut buffer = [0xFF; 5];
+        let mut writer = Writer::new(&mut buffer);
+
+        writer.write_bits(0x12, 8).unwrap();
+        writer.write_bits(0x345678, 24).unwrap();
+
+        assert_eq!(writer.position(), 32);
+        assert_eq!(buffer, [0x12, 0x34, 0x56, 0x78, 0xFF]);
     }
 }

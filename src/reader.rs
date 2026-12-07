@@ -90,6 +90,23 @@ impl<'a> Reader<'a> {
         // operation does not leave a partially consumed value.
         self.ensure_capacity(width as usize)?;
 
+        let width_in_bits = width as usize;
+
+        if self.position.is_multiple_of(Self::BITS_PER_BYTE)
+            && width_in_bits.is_multiple_of(Self::BITS_PER_BYTE)
+        {
+            let start = self.position / Self::BITS_PER_BYTE;
+            let len = width_in_bits / Self::BITS_PER_BYTE;
+            let end = start + len;
+            let mut bytes = [0u8; core::mem::size_of::<u64>()];
+            let offset = bytes.len() - len;
+
+            bytes[offset..].copy_from_slice(&self.buffer[start..end]);
+            self.position += width_in_bits;
+
+            return Ok(u64::from_be_bytes(bytes));
+        }
+
         let mut value = 0u64;
 
         // Shift the accumulated value left to make room for
@@ -387,5 +404,15 @@ mod tests {
 
         assert_eq!(reader.read_bits(7), Ok(0x7F));
         assert_eq!(reader.position(), 39);
+    }
+
+    #[test]
+    fn aligned_read_supports_non_native_byte_widths() {
+        let mut reader = Reader::new(&[0x12, 0x34, 0x56, 0x78, 0xFF]);
+
+        assert_eq!(reader.read_bits(8), Ok(0x12));
+        assert_eq!(reader.read_bits(24), Ok(0x345678));
+        assert_eq!(reader.position(), 32);
+        assert_eq!(reader.read_bits(8), Ok(0xFF));
     }
 }
