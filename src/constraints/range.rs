@@ -1,4 +1,4 @@
-use crate::Error;
+use crate::{Error, Optimization, Reader, Writer};
 
 /// A type that can be represented as an integer within
 /// a finite range.
@@ -67,6 +67,77 @@ macro_rules! impl_range {
 }
 
 impl_range!(u8, u16, u32, u64, i8, i16, i32, i64,);
+
+/// Encodes a value as an offset from the minimum of an
+/// inclusive range.
+///
+/// For example, encoding 25 within 20..=27:
+///
+/// ```text
+/// Range:   20 21 22 23 24 25 26 27
+/// Offsets:  0  1  2  3  4  5  6  7
+///                          │
+///                       101
+/// ```
+///
+/// The encoded width is determined by the range's span
+/// and the selected optimization strategy.
+pub fn encode<T: Range>(
+    value: &T,
+    min: i128,
+    max: i128,
+    optimization: Optimization,
+    writer: &mut Writer<'_>,
+) -> Result<(), Error> {
+    let span = validate::<T>(min, max)?;
+    let value = value.to_integer();
+
+    if !(min..=max).contains(&value) {
+        return Err(Error::ValueOutOfRange);
+    }
+
+    let offset = (value - min) as u64;
+    let width = optimization.width(span);
+
+    writer.write_bits(offset, width)
+}
+
+/// Decodes an offset and reconstructs the original value
+/// by adding it to the minimum of the range.
+///
+/// Offsets exceeding the range's span are invalid, even
+/// if they fit within the encoded bit width.
+pub fn decode<T: Range>(
+    min: i128,
+    max: i128,
+    optimization: Optimization,
+    reader: &mut Reader<'_>,
+) -> Result<T, Error> {
+    let span = validate::<T>(min, max)?;
+    let width = optimization.width(span);
+    let offset = reader.read_bits(width)?;
+
+    if offset > span {
+        return Err(Error::ValueOutOfRange);
+    }
+
+    T::from_integer(min + i128::from(offset))
+}
+
+/// Validates the range against the type's supported bounds
+/// and returns its maximum offset.
+///
+/// Checked arithmetic ensures that custom types cannot
+/// cause an overflow when calculating the span.
+fn validate<T: Range>(min: i128, max: i128) -> Result<u64, Error> {
+    if min > max || min < T::MIN || max > T::MAX {
+        return Err(Error::InvalidRange);
+    }
+
+    let span = max.checked_sub(min).ok_or(Error::InvalidRange)?;
+
+    u64::try_from(span).map_err(|_| Error::InvalidRange)
+}
 
 #[cfg(test)]
 mod tests {
@@ -297,5 +368,105 @@ mod tests {
         assert_eq!(Percentage::from_integer(101), Err(Error::ValueOutOfRange));
 
         assert_eq!(Percentage::from_integer(-1), Err(Error::ValueOutOfRange));
+    }
+
+    #[test]
+    fn constrained_range_round_trip() {
+        let mut buffer = [0u8; 1];
+        let mut writer = Writer::new(&mut buffer);
+
+        encode(&85u8, 0, 100, Optimization::Size, &mut writer).unwrap();
+
+        assert_eq!(writer.position(), 7);
+        assert_eq!(writer.as_bytes(), &[0b1010_1010]);
+
+        let mut reader = Reader::new(writer.as_bytes());
+
+        assert_eq!(
+            decode::<u8>(0, 100, Optimization::Size, &mut reader),
+            Ok(85)
+        );
+    }
+
+    #[test]
+    fn signed_range_round_trip() {
+        let mut buffer = [0u8; 1];
+        let mut writer = Writer::new(&mut buffer);
+
+        encode(&15i16, -20, 40, Optimization::Size, &mut writer).unwrap();
+
+        assert_eq!(writer.position(), 6);
+        assert_eq!(writer.as_bytes(), &[0b1000_1100]);
+
+        let mut reader = Reader::new(writer.as_bytes());
+
+        assert_eq!(
+            decode::<i16>(-20, 40, Optimization::Size, &mut reader),
+            Ok(15)
+        );
+    }
+
+    #[test]
+    fn speed_optimization_uses_native_width() {
+        let mut buffer = [0u8; 2];
+        let mut writer = Writer::new(&mut buffer);
+
+        encode(&1000u16, 0, 1000, Optimization::Speed, &mut writer).unwrap();
+
+        assert_eq!(writer.position(), 16);
+        assert_eq!(writer.as_bytes(), &[0x03, 0xE8]);
+
+        let mut reader = Reader::new(writer.as_bytes());
+
+        assert_eq!(
+            decode::<u16>(0, 1000, Optimization::Speed, &mut reader),
+            Ok(1000)
+        );
+    }
+
+    #[test]
+    fn singleton_range_requires_no_bits() {
+        let mut buffer = [];
+        let mut writer = Writer::new(&mut buffer);
+
+        encode(&42u8, 42, 42, Optimization::Size, &mut writer).unwrap();
+
+        assert_eq!(writer.position(), 0);
+
+        let mut reader = Reader::new(&[]);
+
+        assert_eq!(
+            decode::<u8>(42, 42, Optimization::Size, &mut reader),
+            Ok(42)
+        );
+
+        assert_eq!(reader.position(), 0);
+    }
+
+    #[test]
+    fn rejects_invalid_ranges() {
+        assert_eq!(validate::<u8>(10, 0), Err(Error::InvalidRange));
+        assert_eq!(validate::<u8>(-1, 100), Err(Error::InvalidRange));
+        assert_eq!(validate::<u8>(0, 256), Err(Error::InvalidRange));
+    }
+
+    #[test]
+    fn rejects_values_outside_range() {
+        let mut buffer = [0u8; 1];
+        let mut writer = Writer::new(&mut buffer);
+
+        assert_eq!(
+            encode(&101u8, 0, 100, Optimization::Size, &mut writer),
+            Err(Error::ValueOutOfRange)
+        );
+
+        assert_eq!(writer.position(), 0);
+
+        let mut reader = Reader::new(&[0b1110_0000]);
+
+        assert_eq!(
+            decode::<u8>(0, 5, Optimization::Size, &mut reader),
+            Err(Error::ValueOutOfRange)
+        );
     }
 }

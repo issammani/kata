@@ -5,16 +5,24 @@ use core::fmt;
 pub enum Error {
     /// The output buffer has insufficient space.
     BufferTooSmall,
+
     /// The input buffer contains insufficient data.
     UnexpectedEof,
+
     /// The requested bit width is unsupported.
     InvalidBitWidth,
+
     /// The value cannot be represented using the requested bit width.
     ValueExceedsBitWidth,
+
     /// The encoded length exceeds the platform's addressable size.
     LengthOverflow,
+
     /// The value falls outside the supported range.
     ValueOutOfRange,
+
+    /// The specified range is invalid or unsupported by the type.
+    InvalidRange,
 }
 
 impl fmt::Display for Error {
