@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+mod bytes;
 mod decode;
 mod encode;
 mod error;
