@@ -1,5 +1,6 @@
 //! A minimal, dependency-free binary codec for Rust.
 
+#![no_std]
 #![forbid(unsafe_code)]
 
 #[cfg(feature = "alloc")]
