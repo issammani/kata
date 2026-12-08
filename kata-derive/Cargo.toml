@@ -4,6 +4,11 @@ version = "0.1.0"
 edition = "2024"
 description = "Derive macros for Kata."
 license = "MIT"
+readme = "../README.md"
+keywords = ["serialization", "binary", "codec", "derive"]
+categories = ["encoding"]
+repository = "https://github.com/issammani/kata"
+homepage = "https://github.com/issammani/kata"
 
 [lib]
 proc-macro = true

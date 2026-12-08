@@ -4,6 +4,11 @@ version = "0.1.0"
 edition = "2024"
 description = "A minimal binary codec for Rust."
 license = "MIT"
+readme = "../README.md"
+keywords = ["serialization", "binary", "codec", "no-std", "bitpacking"]
+categories = ["encoding", "no-std"]
+repository = "https://github.com/issammani/kata"
+homepage = "https://github.com/issammani/kata"
 
 [features]
 default = ["alloc"]
