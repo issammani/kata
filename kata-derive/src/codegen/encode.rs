@@ -1,34 +1,25 @@
-use proc_macro2::TokenStream;
+use proc_macro2::{Span, TokenStream};
 use quote::quote;
-use syn::{parse_quote, Generics, Index};
+use syn::{parse_quote, Generics, Ident, Index};
 
-use crate::schema::{Constraint, Data, Field, Fields, Schema};
+use crate::schema::{Constraint, Data, Field, Fields, Schema, Variant};
 
-use super::{optimization_tokens, push_bound};
+use super::{optimization_tokens, push_bound, schema_fields};
 
 /// Generates an Encode implementation from a Kata schema.
 pub(crate) fn generate(schema: &Schema) -> TokenStream {
     let ident = &schema.ident;
-
-    let fields = match &schema.data {
-        Data::Struct(fields) => fields,
-        Data::Enum(variants) => {
-            return syn::Error::new_spanned(
-                &variants[0].ident,
-                "enum encoding is not supported yet",
-            )
-            .into_compile_error();
-        }
-    };
-
-    let generics = add_bounds(schema, fields);
+    let generics = add_bounds(schema);
     let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
     let optimization = optimization_tokens(schema.optimization);
 
-    let body = match fields {
-        Fields::Named(fields) => encode_named(fields, &optimization),
-        Fields::Unnamed(fields) => encode_unnamed(fields, &optimization),
-        Fields::Unit => TokenStream::new(),
+    let body = match &schema.data {
+        Data::Struct(fields) => match fields {
+            Fields::Named(fields) => encode_named(fields, &optimization),
+            Fields::Unnamed(fields) => encode_unnamed(fields, &optimization),
+            Fields::Unit => TokenStream::new(),
+        },
+        Data::Enum(variants) => encode_enum(variants, &optimization),
     };
 
     quote! {
@@ -50,15 +41,10 @@ pub(crate) fn generate(schema: &Schema) -> TokenStream {
 
 /// Adds encoding requirements for each field while preserving
 /// the type's existing generic parameters and where clause.
-fn add_bounds(schema: &Schema, fields: &Fields) -> Generics {
+fn add_bounds(schema: &Schema) -> Generics {
     let mut generics = schema.generics.clone();
 
-    let fields = match fields {
-        Fields::Named(fields) | Fields::Unnamed(fields) => fields,
-        Fields::Unit => return generics,
-    };
-
-    for field in fields {
+    for field in schema_fields(&schema.data) {
         let ty = &field.ty;
 
         let predicate = match &field.constraint {
@@ -103,6 +89,93 @@ fn encode_unnamed(fields: &[Field], optimization: &TokenStream) -> TokenStream {
     quote! {
         #(#operations)*
     }
+}
+
+/// Generates a match expression that encodes the selected variant.
+fn encode_enum(variants: &[Variant], optimization: &TokenStream) -> TokenStream {
+    let max = (variants.len() - 1) as i128;
+
+    let arms = variants
+        .iter()
+        .enumerate()
+        .map(|(index, variant)| encode_variant(variant, index as u64, max, optimization));
+
+    quote! {
+        match self {
+            #(#arms,)*
+        }
+    }
+}
+
+/// Encodes a variant's tag followed by its fields.
+fn encode_variant(
+    variant: &Variant,
+    tag: u64,
+    max: i128,
+    optimization: &TokenStream,
+) -> TokenStream {
+    let ident = &variant.ident;
+
+    let tag = quote! {
+        ::kata::constraints::range::encode(
+            &#tag,
+            0,
+            #max,
+            #optimization,
+            writer,
+        )?;
+    };
+
+    match &variant.fields {
+        Fields::Named(fields) => {
+            let bindings = variant_bindings(fields.len());
+            let names = fields.iter().map(|field| &field.ident);
+
+            let operations = fields
+                .iter()
+                .zip(&bindings)
+                .map(|(field, binding)| encode_field(field, quote!(#binding), optimization));
+
+            quote! {
+                Self::#ident {
+                    #(#names: #bindings,)*
+                } => {
+                    #tag
+                    #(#operations)*
+                }
+            }
+        }
+        Fields::Unnamed(fields) => {
+            let bindings = variant_bindings(fields.len());
+
+            let operations = fields
+                .iter()
+                .zip(&bindings)
+                .map(|(field, binding)| encode_field(field, quote!(#binding), optimization));
+
+            quote! {
+                Self::#ident(#(#bindings),*) => {
+                    #tag
+                    #(#operations)*
+                }
+            }
+        }
+        Fields::Unit => {
+            quote! {
+                Self::#ident => {
+                    #tag
+                }
+            }
+        }
+    }
+}
+
+/// Creates bindings for variant fields without using their
+/// original names as local variables.
+fn variant_bindings(count: usize) -> Vec<Ident> {
+    (0..count)
+        .map(|index| Ident::new(&format!("__kata_field_{index}"), Span::mixed_site()))
+        .collect()
 }
 
 /// Generates an encoding operation using the field's

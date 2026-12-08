@@ -2,36 +2,23 @@ use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{parse_quote, Generics, Lifetime};
 
-use crate::schema::{Constraint, Data, Field, Fields, Schema};
+use crate::schema::{Constraint, Data, Field, Fields, Schema, Variant};
 
-use super::{optimization_tokens, push_bound};
+use super::{optimization_tokens, push_bound, schema_fields};
 
 /// Generates a Decode implementation from a Kata schema.
 pub(crate) fn generate(schema: &Schema) -> TokenStream {
     let ident = &schema.ident;
-
-    let fields = match &schema.data {
-        Data::Struct(fields) => fields,
-        Data::Enum(variants) => {
-            return syn::Error::new_spanned(
-                &variants[0].ident,
-                "enum decoding is not supported yet",
-            )
-            .into_compile_error();
-        }
-    };
-
     let lifetime = decoder_lifetime(&schema.generics);
-    let generics = add_bounds(schema, fields, &lifetime);
+    let generics = add_bounds(schema, &lifetime);
     let optimization = optimization_tokens(schema.optimization);
 
     let (impl_generics, _, where_clause) = generics.split_for_impl();
     let (_, ty_generics, _) = schema.generics.split_for_impl();
 
-    let body = match fields {
-        Fields::Named(fields) => decode_named(fields, &lifetime, &optimization),
-        Fields::Unnamed(fields) => decode_unnamed(fields, &lifetime, &optimization),
-        Fields::Unit => quote!(Self),
+    let body = match &schema.data {
+        Data::Struct(fields) => decode_fields(fields, quote!(Self), &lifetime, &optimization),
+        Data::Enum(variants) => decode_enum(variants, &lifetime, &optimization),
     };
 
     quote! {
@@ -66,17 +53,12 @@ fn decoder_lifetime(generics: &Generics) -> Lifetime {
 
 /// Adds the input lifetime and decoding requirements for
 /// each field while preserving existing generic bounds.
-fn add_bounds(schema: &Schema, fields: &Fields, lifetime: &Lifetime) -> Generics {
+fn add_bounds(schema: &Schema, lifetime: &Lifetime) -> Generics {
     let mut generics = schema.generics.clone();
 
     generics.params.insert(0, parse_quote!(#lifetime));
 
-    let fields = match fields {
-        Fields::Named(fields) | Fields::Unnamed(fields) => fields,
-        Fields::Unit => return generics,
-    };
-
-    for field in fields {
+    for field in schema_fields(&schema.data) {
         let ty = &field.ty;
 
         let predicate = match &field.constraint {
@@ -95,9 +77,29 @@ fn add_bounds(schema: &Schema, fields: &Fields, lifetime: &Lifetime) -> Generics
     generics
 }
 
+/// Generates construction of a struct or enum variant
+/// from its decoded fields.
+fn decode_fields(
+    fields: &Fields,
+    constructor: TokenStream,
+    lifetime: &Lifetime,
+    optimization: &TokenStream,
+) -> TokenStream {
+    match fields {
+        Fields::Named(fields) => decode_named(fields, constructor, lifetime, optimization),
+        Fields::Unnamed(fields) => decode_unnamed(fields, constructor, lifetime, optimization),
+        Fields::Unit => constructor,
+    }
+}
+
 /// Generates construction of a named struct by decoding
 /// its fields in declaration order.
-fn decode_named(fields: &[Field], lifetime: &Lifetime, optimization: &TokenStream) -> TokenStream {
+fn decode_named(
+    fields: &[Field],
+    constructor: TokenStream,
+    lifetime: &Lifetime,
+    optimization: &TokenStream,
+) -> TokenStream {
     let operations = fields.iter().map(|field| {
         let ident = &field.ident;
         let value = decode_field(field, lifetime, optimization);
@@ -108,7 +110,7 @@ fn decode_named(fields: &[Field], lifetime: &Lifetime, optimization: &TokenStrea
     });
 
     quote! {
-        Self {
+        #constructor {
             #(#operations,)*
         }
     }
@@ -118,6 +120,7 @@ fn decode_named(fields: &[Field], lifetime: &Lifetime, optimization: &TokenStrea
 /// its fields in declaration order.
 fn decode_unnamed(
     fields: &[Field],
+    constructor: TokenStream,
     lifetime: &Lifetime,
     optimization: &TokenStream,
 ) -> TokenStream {
@@ -126,9 +129,46 @@ fn decode_unnamed(
         .map(|field| decode_field(field, lifetime, optimization));
 
     quote! {
-        Self(
+        #constructor(
             #(#operations,)*
         )
+    }
+}
+
+/// Decodes a variant tag and constructs the corresponding variant.
+fn decode_enum(
+    variants: &[Variant],
+    lifetime: &Lifetime,
+    optimization: &TokenStream,
+) -> TokenStream {
+    let max = (variants.len() - 1) as i128;
+
+    let arms = variants.iter().enumerate().map(|(index, variant)| {
+        let tag = index as u64;
+        let ident = &variant.ident;
+
+        let constructor = decode_fields(
+            &variant.fields,
+            quote!(Self::#ident),
+            lifetime,
+            optimization,
+        );
+
+        quote! {
+            #tag => #constructor
+        }
+    });
+
+    quote! {
+        match ::kata::constraints::range::decode::<u64>(
+            0,
+            #max,
+            #optimization,
+            reader,
+        )? {
+            #(#arms,)*
+            _ => return Err(::kata::Error::ValueOutOfRange),
+        }
     }
 }
 
