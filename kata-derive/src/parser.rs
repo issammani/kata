@@ -1,9 +1,12 @@
 use syn::{Data, DeriveInput, Error, Result};
 
-use crate::schema::{Field, Fields, Optimization, Schema};
+use crate::attributes::container;
+use crate::schema::{Field, Fields, Schema};
 
 /// Converts a Rust type declaration into a Kata schema.
 pub(crate) fn parse(input: DeriveInput) -> Result<Schema> {
+    let optimization = container::parse(&input.attrs)?;
+
     let fields = match input.data {
         Data::Struct(data) => parse_fields(data.fields),
         Data::Enum(_) => {
@@ -20,7 +23,7 @@ pub(crate) fn parse(input: DeriveInput) -> Result<Schema> {
     Ok(Schema {
         ident: input.ident,
         generics: input.generics,
-        optimization: Optimization::default(),
+        optimization,
         fields,
     })
 }
@@ -51,6 +54,7 @@ fn parse_field(field: syn::Field) -> Field {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::schema::Optimization;
     use syn::parse_quote;
 
     #[test]
@@ -141,5 +145,20 @@ mod tests {
         };
 
         assert!(parse(input).is_err());
+    }
+
+    #[test]
+    fn preserves_container_optimization() {
+        let input = parse_quote! {
+            #[kata(optimize = "speed")]
+            struct Battery {
+                level: u8,
+                charging: bool,
+            }
+        };
+
+        let schema = parse(input).unwrap();
+
+        assert_eq!(schema.optimization, Optimization::Speed);
     }
 }
