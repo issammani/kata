@@ -4,7 +4,7 @@ use syn::{parse_quote, Generics, Lifetime};
 
 use crate::schema::{Constraint, Field, Fields, Schema};
 
-use super::optimization_tokens;
+use super::{optimization_tokens, push_bound};
 
 /// Generates a Decode implementation from a Kata schema.
 pub(crate) fn generate(schema: &Schema) -> TokenStream {
@@ -77,7 +77,7 @@ fn add_bounds(schema: &Schema, lifetime: &Lifetime) -> Generics {
             None => parse_quote!(#ty: ::kata::Decode<#lifetime>),
         };
 
-        generics.make_where_clause().predicates.push(predicate);
+        push_bound(&mut generics, predicate);
     }
 
     generics

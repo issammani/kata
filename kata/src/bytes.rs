@@ -22,7 +22,7 @@ impl Encode for [u8] {
     }
 }
 
-impl<'a> Decode<'a> for &'a [u8] {
+impl<'input: 'a, 'a> Decode<'input> for &'a [u8] {
     /// Decodes a length-prefixed byte slice by borrowing
     /// directly from the input buffer.
     ///
@@ -38,7 +38,7 @@ impl<'a> Decode<'a> for &'a [u8] {
     /// ```
     ///
     /// No allocation or copying is performed.
-    fn decode_from(reader: &mut Reader<'a>) -> Result<Self, Error> {
+    fn decode_from(reader: &mut Reader<'input>) -> Result<Self, Error> {
         let len = u64::decode_from(reader)?;
         // The encoded length may exceed the addressable
         // memory of the platform performing the decoding.

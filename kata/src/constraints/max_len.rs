@@ -92,11 +92,11 @@ impl EncodeLength for [u8] {
     }
 }
 
-impl<'a> DecodeLength<'a> for &'a [u8] {
+impl<'input: 'a, 'a> DecodeLength<'input> for &'a [u8] {
     fn decode_bounded(
         max: u64,
         optimization: Optimization,
-        reader: &mut Reader<'a>,
+        reader: &mut Reader<'input>,
     ) -> Result<Self, Error> {
         let len = decode_length(max, optimization, reader)?;
 
