@@ -25,6 +25,17 @@ pub trait DecodeLength<'a>: Sized {
     ) -> Result<Self, Error>;
 }
 
+impl<T: EncodeLength + ?Sized> EncodeLength for &T {
+    fn encode_bounded(
+        &self,
+        max: u64,
+        optimization: Optimization,
+        writer: &mut Writer<'_>,
+    ) -> Result<(), Error> {
+        T::encode_bounded(*self, max, optimization, writer)
+    }
+}
+
 /// Encodes a value with a bounded length.
 pub fn encode<T: EncodeLength + ?Sized>(
     value: &T,

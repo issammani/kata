@@ -41,6 +41,12 @@ pub trait Encode {
     }
 }
 
+impl<T: Encode + ?Sized> Encode for &T {
+    fn encode_to(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
+        T::encode_to(*self, writer)
+    }
+}
+
 /// Encodes a value into a caller-provided buffer.
 pub fn encode_into<T: Encode + ?Sized>(value: &T, buffer: &mut [u8]) -> Result<usize, Error> {
     value.encode_into(buffer)
