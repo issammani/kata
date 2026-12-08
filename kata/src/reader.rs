@@ -1,5 +1,5 @@
-use crate::cursor::Cursor;
 use crate::Error;
+use crate::cursor::Cursor;
 
 /// Reads bits and bytes from a caller-provided buffer.
 ///

@@ -1,5 +1,5 @@
 use proc_macro2::TokenStream;
-use quote::{quote, ToTokens};
+use quote::{ToTokens, quote};
 use syn::{Generics, WherePredicate};
 
 use crate::schema::{Data, Field, Fields, Optimization};

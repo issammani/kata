@@ -23,8 +23,8 @@ mod types;
 mod writer;
 
 pub use constraints::{DecodeLength, EncodeLength, Range};
-pub use decode::{decode, Decode};
-pub use encode::{encode_into, Encode};
+pub use decode::{Decode, decode};
+pub use encode::{Encode, encode_into};
 pub use error::Error;
 pub use layout::Optimization;
 pub use reader::Reader;

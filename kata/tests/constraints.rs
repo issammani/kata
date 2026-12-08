@@ -1,5 +1,5 @@
 use kata::constraints::{max_len, range};
-use kata::{decode, encode_into, Decode, Encode, Error, Optimization, Reader, Writer};
+use kata::{Decode, Encode, Error, Optimization, Reader, Writer, decode, encode_into};
 
 #[derive(Debug, PartialEq, Eq)]
 struct Battery {

@@ -1,4 +1,4 @@
-use kata::{decode, encode_into, Decode, Encode, Error, Reader, Writer};
+use kata::{Decode, Encode, Error, Reader, Writer, decode, encode_into};
 
 #[derive(Debug, PartialEq, Eq)]
 struct Message<'a> {
@@ -60,7 +60,9 @@ fn message_wire_representation() {
     // Payload:    16 bits
     assert_eq!(
         buffer,
-        [0x00, 0x2A, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, b'o', b'k',]
+        [
+            0x00, 0x2A, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, b'o', b'k',
+        ]
     );
 }
 

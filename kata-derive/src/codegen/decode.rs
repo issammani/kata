@@ -1,6 +1,6 @@
 use proc_macro2::TokenStream;
 use quote::quote;
-use syn::{parse_quote, Generics, Lifetime};
+use syn::{Generics, Lifetime, parse_quote};
 
 use crate::schema::{Constraint, Data, Field, Fields, Schema, Variant};
 

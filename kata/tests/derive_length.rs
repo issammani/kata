@@ -1,6 +1,6 @@
 #![cfg(all(feature = "derive", feature = "alloc"))]
 
-use kata::{decode, encode_into, Decode, Encode, Error};
+use kata::{Decode, Encode, Error, decode, encode_into};
 
 #[test]
 fn round_trips_bounded_vector() {

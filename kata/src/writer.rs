@@ -1,5 +1,5 @@
-use crate::cursor::Cursor;
 use crate::Error;
+use crate::cursor::Cursor;
 
 /// Writes bits and bytes into a caller-provided buffer.
 ///

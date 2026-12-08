@@ -2,7 +2,7 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use kata::constraints::{max_len, range};
-use kata::{decode, encode_into, Decode, Encode, Error, Optimization, Reader, Writer};
+use kata::{Decode, Encode, Error, Optimization, Reader, Writer, decode, encode_into};
 
 const ITERATIONS: u64 = 1_000_000;
 
