@@ -8,8 +8,6 @@ use syn::{parse_macro_input, DeriveInput};
 mod attributes;
 mod codegen;
 mod parser;
-
-#[allow(dead_code)]
 mod schema;
 
 /// Derives an implementation of Kata's Encode trait.

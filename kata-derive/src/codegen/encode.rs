@@ -20,6 +20,7 @@ pub(crate) fn generate(schema: &Schema) -> TokenStream {
     };
 
     quote! {
+        #[automatically_derived]
         impl #impl_generics ::kata::Encode for #ident #ty_generics
             #where_clause
         {
@@ -52,7 +53,10 @@ fn add_bounds(schema: &Schema) -> Generics {
             Some(Constraint::Range { .. }) => {
                 parse_quote!(#ty: ::kata::Range)
             }
-            _ => parse_quote!(#ty: ::kata::Encode),
+            Some(Constraint::MaxLength { .. }) => {
+                parse_quote!(#ty: ::kata::EncodeLength)
+            }
+            None => parse_quote!(#ty: ::kata::Encode),
         };
 
         generics.make_where_clause().predicates.push(predicate);
@@ -104,9 +108,14 @@ fn encode_field(field: &Field, value: TokenStream, optimization: &TokenStream) -
                 )?;
             }
         }
-        Some(Constraint::MaxLength { .. }) => {
+        Some(Constraint::MaxLength { max }) => {
             quote! {
-                compile_error!("max_len encoding is not implemented yet");
+                ::kata::constraints::max_len::encode(
+                    #value,
+                    #max,
+                    #optimization,
+                    writer,
+                )?;
             }
         }
         None => {

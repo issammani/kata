@@ -23,6 +23,7 @@ pub(crate) fn generate(schema: &Schema) -> TokenStream {
     };
 
     quote! {
+        #[automatically_derived]
         impl #impl_generics ::kata::Decode<#lifetime>
             for #ident #ty_generics
             #where_clause
@@ -70,7 +71,10 @@ fn add_bounds(schema: &Schema, lifetime: &Lifetime) -> Generics {
             Some(Constraint::Range { .. }) => {
                 parse_quote!(#ty: ::kata::Range)
             }
-            _ => parse_quote!(#ty: ::kata::Decode<#lifetime>),
+            Some(Constraint::MaxLength { .. }) => {
+                parse_quote!(#ty: ::kata::DecodeLength<#lifetime>)
+            }
+            None => parse_quote!(#ty: ::kata::Decode<#lifetime>),
         };
 
         generics.make_where_clause().predicates.push(predicate);
@@ -132,9 +136,13 @@ fn decode_field(field: &Field, lifetime: &Lifetime, optimization: &TokenStream) 
                 )?
             }
         }
-        Some(Constraint::MaxLength { .. }) => {
+        Some(Constraint::MaxLength { max }) => {
             quote! {
-                compile_error!("max_len decoding is not implemented yet")
+                ::kata::constraints::max_len::decode::<#ty>(
+                    #max,
+                    #optimization,
+                    reader,
+                )?
             }
         }
         None => {
