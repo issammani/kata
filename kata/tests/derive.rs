@@ -180,3 +180,93 @@ fn propagates_decoding_errors() {
 
     assert_eq!(decode::<Value>(&[0]), Err(Error::UnexpectedEof),);
 }
+
+#[test]
+fn encodes_constrained_battery_in_one_byte() {
+    #[derive(Encode, Decode, Debug, PartialEq)]
+    #[kata(optimize = "size")]
+    struct Battery {
+        #[kata(range = 0..=100)]
+        level: u8,
+        charging: bool,
+    }
+
+    let original = Battery {
+        level: 85,
+        charging: true,
+    };
+
+    let mut buffer = [0u8; 1];
+    let len = encode_into(&original, &mut buffer).unwrap();
+
+    assert_eq!(len, 1);
+    assert_eq!(buffer, [0xAB]);
+    assert_eq!(decode::<Battery>(&buffer).unwrap(), original);
+}
+
+#[test]
+fn round_trips_signed_range() {
+    #[derive(Encode, Decode, Debug, PartialEq)]
+    struct Temperature(#[kata(range = -20..=40)] i16);
+
+    let original = Temperature(15);
+
+    let mut buffer = [0u8; 1];
+    let len = encode_into(&original, &mut buffer).unwrap();
+
+    assert_eq!(len, 1);
+    assert_eq!(buffer, [0x8C]);
+    assert_eq!(decode::<Temperature>(&buffer).unwrap(), original);
+}
+
+#[test]
+fn respects_speed_optimization() {
+    #[derive(Encode, Decode, Debug, PartialEq)]
+    #[kata(optimize = "speed")]
+    struct Value(#[kata(range = 0..=1000)] u16);
+
+    let original = Value(1000);
+
+    let mut buffer = [0u8; 2];
+    let len = encode_into(&original, &mut buffer).unwrap();
+
+    assert_eq!(len, 2);
+    assert_eq!(buffer, [0x03, 0xE8]);
+    assert_eq!(decode::<Value>(&buffer).unwrap(), original);
+}
+
+#[test]
+fn supports_generic_range_constraints() {
+    #[derive(Encode, Decode, Debug, PartialEq)]
+    struct Value<T>(#[kata(range = 0..=15)] T);
+
+    let original = Value(10u32);
+
+    let mut buffer = [0u8; 1];
+    let len = encode_into(&original, &mut buffer).unwrap();
+
+    assert_eq!(len, 1);
+    assert_eq!(buffer, [0xA0]);
+    assert_eq!(decode::<Value<u32>>(&buffer).unwrap(), original);
+}
+
+#[test]
+fn rejects_values_outside_range() {
+    #[derive(Encode)]
+    struct Value(#[kata(range = 0..=100)] u8);
+
+    let mut buffer = [0u8; 1];
+
+    assert_eq!(
+        encode_into(&Value(101), &mut buffer),
+        Err(Error::ValueOutOfRange),
+    );
+}
+
+#[test]
+fn rejects_invalid_range_offsets() {
+    #[derive(Decode, Debug, PartialEq)]
+    struct Value(#[kata(range = 0..=5)] u8);
+
+    assert_eq!(decode::<Value>(&[0b1110_0000]), Err(Error::ValueOutOfRange),);
+}

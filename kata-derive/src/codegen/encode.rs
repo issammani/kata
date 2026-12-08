@@ -2,17 +2,20 @@ use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{parse_quote, Generics, Index};
 
-use crate::schema::{Field, Fields, Schema};
+use crate::schema::{Constraint, Field, Fields, Schema};
+
+use super::optimization_tokens;
 
 /// Generates an Encode implementation from a Kata schema.
 pub(crate) fn generate(schema: &Schema) -> TokenStream {
     let ident = &schema.ident;
     let generics = add_bounds(schema);
     let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
+    let optimization = optimization_tokens(schema.optimization);
 
     let body = match &schema.fields {
-        Fields::Named(fields) => encode_named(fields),
-        Fields::Unnamed(fields) => encode_unnamed(fields),
+        Fields::Named(fields) => encode_named(fields, &optimization),
+        Fields::Unnamed(fields) => encode_unnamed(fields, &optimization),
         Fields::Unit => TokenStream::new(),
     };
 
@@ -45,10 +48,14 @@ fn add_bounds(schema: &Schema) -> Generics {
     for field in fields {
         let ty = &field.ty;
 
-        generics
-            .make_where_clause()
-            .predicates
-            .push(parse_quote!(#ty: ::kata::Encode));
+        let predicate = match &field.constraint {
+            Some(Constraint::Range { .. }) => {
+                parse_quote!(#ty: ::kata::Range)
+            }
+            _ => parse_quote!(#ty: ::kata::Encode),
+        };
+
+        generics.make_where_clause().predicates.push(predicate);
     }
 
     generics
@@ -56,13 +63,11 @@ fn add_bounds(schema: &Schema) -> Generics {
 
 /// Generates encoding operations for named fields in
 /// declaration order.
-fn encode_named(fields: &[Field]) -> TokenStream {
+fn encode_named(fields: &[Field], optimization: &TokenStream) -> TokenStream {
     let operations = fields.iter().map(|field| {
         let ident = &field.ident;
 
-        quote! {
-            ::kata::Encode::encode_to(&self.#ident, writer)?;
-        }
+        encode_field(field, quote!(&self.#ident), optimization)
     });
 
     quote! {
@@ -72,16 +77,42 @@ fn encode_named(fields: &[Field]) -> TokenStream {
 
 /// Generates encoding operations for tuple fields in
 /// declaration order.
-fn encode_unnamed(fields: &[Field]) -> TokenStream {
-    let operations = fields.iter().enumerate().map(|(index, _)| {
+fn encode_unnamed(fields: &[Field], optimization: &TokenStream) -> TokenStream {
+    let operations = fields.iter().enumerate().map(|(index, field)| {
         let index = Index::from(index);
 
-        quote! {
-            ::kata::Encode::encode_to(&self.#index, writer)?;
-        }
+        encode_field(field, quote!(&self.#index), optimization)
     });
 
     quote! {
         #(#operations)*
+    }
+}
+
+/// Generates an encoding operation using the field's
+/// declared constraint.
+fn encode_field(field: &Field, value: TokenStream, optimization: &TokenStream) -> TokenStream {
+    match &field.constraint {
+        Some(Constraint::Range { min, max }) => {
+            quote! {
+                ::kata::constraints::range::encode(
+                    #value,
+                    #min,
+                    #max,
+                    #optimization,
+                    writer,
+                )?;
+            }
+        }
+        Some(Constraint::MaxLength { .. }) => {
+            quote! {
+                compile_error!("max_len encoding is not implemented yet");
+            }
+        }
+        None => {
+            quote! {
+                ::kata::Encode::encode_to(#value, writer)?;
+            }
+        }
     }
 }
