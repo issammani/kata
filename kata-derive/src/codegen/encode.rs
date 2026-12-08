@@ -2,18 +2,30 @@ use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{parse_quote, Generics, Index};
 
-use crate::schema::{Constraint, Field, Fields, Schema};
+use crate::schema::{Constraint, Data, Field, Fields, Schema};
 
 use super::{optimization_tokens, push_bound};
 
 /// Generates an Encode implementation from a Kata schema.
 pub(crate) fn generate(schema: &Schema) -> TokenStream {
     let ident = &schema.ident;
-    let generics = add_bounds(schema);
+
+    let fields = match &schema.data {
+        Data::Struct(fields) => fields,
+        Data::Enum(variants) => {
+            return syn::Error::new_spanned(
+                &variants[0].ident,
+                "enum encoding is not supported yet",
+            )
+            .into_compile_error();
+        }
+    };
+
+    let generics = add_bounds(schema, fields);
     let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
     let optimization = optimization_tokens(schema.optimization);
 
-    let body = match &schema.fields {
+    let body = match fields {
         Fields::Named(fields) => encode_named(fields, &optimization),
         Fields::Unnamed(fields) => encode_unnamed(fields, &optimization),
         Fields::Unit => TokenStream::new(),
@@ -38,10 +50,10 @@ pub(crate) fn generate(schema: &Schema) -> TokenStream {
 
 /// Adds encoding requirements for each field while preserving
 /// the type's existing generic parameters and where clause.
-fn add_bounds(schema: &Schema) -> Generics {
+fn add_bounds(schema: &Schema, fields: &Fields) -> Generics {
     let mut generics = schema.generics.clone();
 
-    let fields = match &schema.fields {
+    let fields = match fields {
         Fields::Named(fields) | Fields::Unnamed(fields) => fields,
         Fields::Unit => return generics,
     };

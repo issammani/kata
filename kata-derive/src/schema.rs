@@ -5,6 +5,18 @@ pub(crate) struct Schema {
     pub(crate) ident: Ident,
     pub(crate) generics: Generics,
     pub(crate) optimization: Optimization,
+    pub(crate) data: Data,
+}
+
+/// The structure of a type described by a schema.
+pub(crate) enum Data {
+    Struct(Fields),
+    Enum(Vec<Variant>),
+}
+
+/// A variant of an enum.
+pub(crate) struct Variant {
+    pub(crate) ident: Ident,
     pub(crate) fields: Fields,
 }
 
