@@ -14,5 +14,10 @@ derive = ["dep:kata-derive"]
 name = "codec"
 harness = false
 
+[[bench]]
+name = "derive"
+harness = false
+required-features = ["derive"]
+
 [dependencies]
 kata-derive = { version = "0.1.0", path = "../kata-derive", optional = true }
