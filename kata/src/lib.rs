@@ -11,6 +11,8 @@ mod composite;
 pub mod constraints;
 mod cursor;
 mod decode;
+#[cfg(all(doctest, feature = "derive"))]
+mod diagnostics;
 mod encode;
 mod error;
 mod layout;
