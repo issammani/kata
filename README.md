@@ -20,7 +20,7 @@ Kata aims to generate compact binary representations from native Rust types and 
 
 ```toml
 [dependencies]
-kata = { version = "0.1.0", features = ["derive"] }
+kata = { version = "0.2.0", features = ["derive"] }
 ```
 
 ```rust

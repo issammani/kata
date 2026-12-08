@@ -1,6 +1,6 @@
 [package]
 name = "kata"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "A minimal binary codec for Rust."
 license = "MIT"
@@ -25,4 +25,4 @@ harness = false
 required-features = ["derive"]
 
 [dependencies]
-kata-derive = { version = "0.1.0", path = "../kata-derive", optional = true }
+kata-derive = { version = "0.2.0", path = "../kata-derive", optional = true }
